@@ -3,7 +3,7 @@
 Worker que envía las notificaciones de cambio de estado por WhatsApp y correo, con colas separadas para mensajes transaccionales y de campaña. Reintenta si los proveedores no responden.
 
 - **Módulo:** Carrito, Pedidos y Notificaciones (diagrama de contenedores 6.2, componentes en 6.3).
-- **Base de datos:** según 7.1, la base pedidos (el acceso se definirá al implementar; por ahora no se declara pg).
+- **Base de datos:** esquema propio `notificaciones` dentro de la base `pedidos` del módulo, con su propio usuario, para el registro de envíos (ADR-PED-01).
 - **Tecnología:** Node.js 22 + TypeScript; worker sin HTTP.
 
 ## Eventos
