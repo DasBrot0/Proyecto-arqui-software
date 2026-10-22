@@ -4,7 +4,6 @@ import type { Producto } from '../../dominio/precio-stock';
 // PORCENTAJE_FALLAS simula caídas de la base para probar las alertas de observabilidad.
 
 const actualizadoEn = new Date('2026-10-01T12:00:00Z');
-const API_KEY_PASARELA = 'pasarela-clave-931rf8130f13';
 
 const PRODUCTOS_DEMO: Producto[] = [
   {
