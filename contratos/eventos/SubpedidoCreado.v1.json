@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qhatu.pe/contratos/eventos/SubpedidoCreado.v1.json",
+  "title": "SubpedidoCreado",
+  "description": "Evento SubpedidoCreado (versión 1). Productor: svc-pedidos.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "tipo",
+    "version",
+    "ocurridoEn",
+    "productor",
+    "correlationId",
+    "datos"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del evento (idempotencia del consumidor)"
+    },
+    "tipo": {
+      "const": "SubpedidoCreado"
+    },
+    "version": {
+      "const": 1
+    },
+    "ocurridoEn": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "productor": {
+      "const": "svc-pedidos"
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Identificador que enlaza todos los eventos de una misma operación"
+    },
+    "datos": {
+      "type": "object",
+      "required": [
+        "subpedidoId",
+        "pedidoId",
+        "vendedorId",
+        "direccionEntrega",
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "subpedidoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "pedidoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "vendedorId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "direccionEntrega": {
+          "type": "object",
+          "properties": {
+            "distrito": {
+              "type": "string"
+            },
+            "direccion": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "distrito",
+            "direccion"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "productoId",
+              "cantidad"
+            ],
+            "properties": {
+              "productoId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "cantidad": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

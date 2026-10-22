@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verificar:
+    name: ${{ matrix.workspace }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace:
+          - "@qhatu/svc-pedidos"
+          - "@qhatu/svc-notificaciones"
+          - "@qhatu/svc-vendedores"
+          - "@qhatu/svc-catalogo"
+          - "@qhatu/svc-busqueda"
+          - "@qhatu/svc-logistica"
+          - "@qhatu/svc-pagos"
+          - "@qhatu/web-qhatu"
+          - "@qhatu/backoffice"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run lint --if-present -w ${{ matrix.workspace }}
+      - run: npm run build --if-present -w ${{ matrix.workspace }}
+      - run: npm test --if-present -w ${{ matrix.workspace }}
+
+# El despliegue (imagen en ECR + CodeDeploy blue/green con OIDC hacia AWS)
+# se agregará después como un workflow aparte.

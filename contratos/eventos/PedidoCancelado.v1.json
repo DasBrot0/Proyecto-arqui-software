@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qhatu.pe/contratos/eventos/PedidoCancelado.v1.json",
+  "title": "PedidoCancelado",
+  "description": "Evento PedidoCancelado (versión 1). Productor: svc-pedidos.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "tipo",
+    "version",
+    "ocurridoEn",
+    "productor",
+    "correlationId",
+    "datos"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del evento (idempotencia del consumidor)"
+    },
+    "tipo": {
+      "const": "PedidoCancelado"
+    },
+    "version": {
+      "const": 1
+    },
+    "ocurridoEn": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "productor": {
+      "const": "svc-pedidos"
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Identificador que enlaza todos los eventos de una misma operación"
+    },
+    "datos": {
+      "type": "object",
+      "required": [
+        "pedidoId",
+        "motivo",
+        "canceladoEn"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pedidoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "motivo": {
+          "type": "string"
+        },
+        "canceladoEn": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

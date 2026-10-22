@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qhatu.pe/contratos/eventos/ProductoActualizado.v1.json",
+  "title": "ProductoActualizado",
+  "description": "Evento ProductoActualizado (versión 1). Productor: svc-catalogo.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "tipo",
+    "version",
+    "ocurridoEn",
+    "productor",
+    "correlationId",
+    "datos"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del evento (idempotencia del consumidor)"
+    },
+    "tipo": {
+      "const": "ProductoActualizado"
+    },
+    "version": {
+      "const": 1
+    },
+    "ocurridoEn": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "productor": {
+      "const": "svc-catalogo"
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Identificador que enlaza todos los eventos de una misma operación"
+    },
+    "datos": {
+      "type": "object",
+      "required": [
+        "productoId",
+        "vendedorId",
+        "version",
+        "estado"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "productoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "vendedorId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "estado": {
+          "enum": [
+            "disponible",
+            "agotado",
+            "no_disponible"
+          ]
+        },
+        "eliminado": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

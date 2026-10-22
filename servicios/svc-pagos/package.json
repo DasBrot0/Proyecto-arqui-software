@@ -1,0 +1,32 @@
+{
+  "name": "@qhatu/svc-pagos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "vitest run --passWithNoTests",
+    "lint": "tsc --noEmit",
+    "proceso:liberacion": "node dist/procesos/liberacion.js",
+    "proceso:conciliacion": "node dist/procesos/conciliacion.js",
+    "proceso:liquidacion": "node dist/procesos/liquidacion.js",
+    "proceso:facturacion": "node dist/procesos/facturacion.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.700.0",
+    "amqplib": "^0.10.5",
+    "express": "^5.1.0",
+    "pg": "^8.13.0"
+  },
+  "devDependencies": {
+    "@types/amqplib": "^0.10.6",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

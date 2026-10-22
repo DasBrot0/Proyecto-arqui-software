@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qhatu.pe/contratos/eventos/EntregaConfirmada.v1.json",
+  "title": "EntregaConfirmada",
+  "description": "Evento EntregaConfirmada (versión 1). Productor: svc-logistica.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "tipo",
+    "version",
+    "ocurridoEn",
+    "productor",
+    "correlationId",
+    "datos"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del evento (idempotencia del consumidor)"
+    },
+    "tipo": {
+      "const": "EntregaConfirmada"
+    },
+    "version": {
+      "const": 1
+    },
+    "ocurridoEn": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "productor": {
+      "const": "svc-logistica"
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Identificador que enlaza todos los eventos de una misma operación"
+    },
+    "datos": {
+      "type": "object",
+      "required": [
+        "subpedidoId",
+        "pedidoId",
+        "vendedorId",
+        "entregadoEn",
+        "evidencia"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "subpedidoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "pedidoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "vendedorId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "entregadoEn": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "evidencia": {
+          "type": "object",
+          "required": [
+            "tipo",
+            "ref"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tipo": {
+              "enum": [
+                "foto",
+                "firma",
+                "codigo"
+              ]
+            },
+            "ref": {
+              "type": "string",
+              "description": "Referencia a la evidencia (clave en S3 o código)"
+            }
+          }
+        }
+      }
+    }
+  }
+}

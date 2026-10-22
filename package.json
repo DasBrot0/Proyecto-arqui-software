@@ -1,0 +1,18 @@
+{
+  "name": "qhatu",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Monorepo de código de Qhatu, marketplace con pago protegido",
+  "workspaces": [
+    "servicios/*",
+    "frontend/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present"
+  }
+}

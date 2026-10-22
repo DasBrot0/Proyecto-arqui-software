@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qhatu.pe/contratos/eventos/DisputaResuelta.v1.json",
+  "title": "DisputaResuelta",
+  "description": "Evento DisputaResuelta (versión 1). Productor: svc-vendedores.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "tipo",
+    "version",
+    "ocurridoEn",
+    "productor",
+    "correlationId",
+    "datos"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del evento (idempotencia del consumidor)"
+    },
+    "tipo": {
+      "const": "DisputaResuelta"
+    },
+    "version": {
+      "const": 1
+    },
+    "ocurridoEn": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "productor": {
+      "const": "svc-vendedores"
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Identificador que enlaza todos los eventos de una misma operación"
+    },
+    "datos": {
+      "type": "object",
+      "required": [
+        "disputaId",
+        "subpedidoId",
+        "vendedorId",
+        "resolucion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "disputaId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "subpedidoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "vendedorId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "resolucion": {
+          "enum": [
+            "a_favor_comprador",
+            "a_favor_vendedor",
+            "parcial"
+          ]
+        },
+        "montoReembolso": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d{1,2})?$",
+          "description": "Monto decimal como cadena"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qhatu.pe/contratos/eventos/CuentaBancariaCambiada.v1.json",
+  "title": "CuentaBancariaCambiada",
+  "description": "Evento CuentaBancariaCambiada (versión 1). Productor: svc-pagos.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "tipo",
+    "version",
+    "ocurridoEn",
+    "productor",
+    "correlationId",
+    "datos"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del evento (idempotencia del consumidor)"
+    },
+    "tipo": {
+      "const": "CuentaBancariaCambiada"
+    },
+    "version": {
+      "const": 1
+    },
+    "ocurridoEn": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "productor": {
+      "const": "svc-pagos"
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Identificador que enlaza todos los eventos de una misma operación"
+    },
+    "datos": {
+      "type": "object",
+      "required": [
+        "vendedorId",
+        "cambiadaEn"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "vendedorId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "cambiadaEn": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

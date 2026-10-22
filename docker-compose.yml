@@ -1,0 +1,52 @@
+# Entorno local de Qhatu: SOLO para desarrollo (sin seguridad ni persistencia de producción).
+name: qhatu
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: qhatu
+      POSTGRES_PASSWORD: qhatu
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-datos:/var/lib/postgresql/data
+      # Crea una base lógica por módulo la primera vez que se inicializa el volumen
+      - ./infra/local/postgres/crear-bases.sql:/docker-entrypoint-initdb.d/crear-bases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qhatu"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7
+    ports:
+      - "6379:6379"
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: qhatu
+      RABBITMQ_DEFAULT_PASS: qhatu
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # Consola de administración
+
+  opensearch:
+    image: opensearchproject/opensearch:2
+    environment:
+      discovery.type: single-node
+      DISABLE_SECURITY_PLUGIN: "true"   # solo desarrollo
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    ports:
+      - "9200:9200"
+
+volumes:
+  postgres-datos:

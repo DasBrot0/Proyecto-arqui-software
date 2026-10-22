@@ -1,0 +1,44 @@
+openapi: 3.1.0
+info:
+  title: API de cotizaciones de envío (svc-logistica)
+  version: 1.0.0
+  description: Esqueleto. Cotización de envío que svc-pedidos solicita a svc-logistica.
+servers:
+  - url: http://localhost:3000
+paths:
+  /v1/cotizaciones:
+    post:
+      summary: Cotiza el envío de un subpedido
+      operationId: crearCotizacion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [distritoOrigen, distritoDestino, items]
+              properties:
+                distritoOrigen: { type: string }
+                distritoDestino: { type: string }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [productoId, cantidad]
+                    properties:
+                      productoId: { type: string, format: uuid }
+                      cantidad: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Cotización
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [costo, moneda]
+                properties:
+                  costo: { type: string }
+                  moneda: { type: string, const: PEN }
+                  plazoDias: { type: integer }
+        "400":
+          description: Solicitud inválida

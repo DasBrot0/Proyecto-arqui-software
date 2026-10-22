@@ -1,0 +1,49 @@
+openapi: 3.1.0
+info:
+  title: API de precios y stock (svc-catalogo)
+  version: 1.0.0
+  description: Esqueleto. Consulta de precio y stock que svc-pedidos hace a svc-catalogo.
+servers:
+  - url: http://localhost:3000
+paths:
+  /v1/precios-stock/consultas:
+    post:
+      summary: Consulta precio y stock de hasta 50 productos
+      operationId: consultarPreciosStock
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [productoIds]
+              properties:
+                productoIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Precio y stock por producto
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [productoId, precio, moneda, stockDisponible, estado, version, actualizadoEn]
+                      properties:
+                        productoId: { type: string, format: uuid }
+                        precio: { type: string, description: "Monto decimal como cadena" }
+                        moneda: { type: string, const: PEN }
+                        stockDisponible: { type: integer, minimum: 0 }
+                        estado: { type: string, enum: [disponible, agotado, no_disponible] }
+                        version: { type: integer }
+                        actualizadoEn: { type: string, format: date-time }
+        "400":
+          description: Solicitud inválida (por ejemplo, más de 50 productos)
