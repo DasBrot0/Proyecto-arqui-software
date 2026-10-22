@@ -2,6 +2,7 @@
 // Pedidos confía en este estado para decidir si un producto se puede comprar.
 
 export const MAXIMO_PRODUCTOS_POR_CONSULTA = 50;
+export const MONEDA_POR_DEFECTO = 'PEN' as const;
 
 export type EstadoProducto = 'disponible' | 'agotado' | 'no_disponible';
 
