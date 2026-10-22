@@ -1,4 +1,4 @@
-# Qhatu: código
+# Qhatu - Código
 
 Repositorio de código de **Qhatu**, marketplace con pago protegido. Proyecto del curso de Arquitectura de Software (grupo 5). La documentación de arquitectura está en https://github.com/ulima-arqsoft/arqui262-grupo5 (en particular 6.2 Diagrama de contenedores y 7.1 Catálogo de aplicaciones).
 
@@ -10,20 +10,20 @@ Microservicios Node.js 22 + TypeScript + Express en AWS ECS Fargate; RabbitMQ (A
 
 ## Aplicaciones
 
-| Aplicación | Contenedor C4 | Tecnología | BD / almacenamiento | Carpeta |
-|---|---|---|---|---|
-| Web Qhatu | Web Qhatu | React + TypeScript (Vite), PWA responsive | — | `frontend/web-qhatu/` |
-| Back-office | Back-office | React + TypeScript (Vite) | — | `frontend/backoffice/` |
-| Servicio de pedidos | `svc-pedidos` | Node.js + TypeScript + Express | PostgreSQL (`pedidos`), Redis | `servicios/svc-pedidos/` |
-| Worker de notificaciones | `svc-notificaciones` | Node.js + TypeScript | PostgreSQL (`pedidos`) | `servicios/svc-notificaciones/` |
-| Servicio de vendedores | `svc-vendedores` | Node.js + TypeScript + Express | PostgreSQL (`vendedores`), Redis, S3 | `servicios/svc-vendedores/` |
-| Servicio de catálogo | `svc-catalogo` | Node.js + TypeScript + Express | PostgreSQL (`catalogo`), S3 | `servicios/svc-catalogo/` |
-| Worker de cargas masivas | `svc-catalogo-worker` | misma imagen que `svc-catalogo` | PostgreSQL (`catalogo`), S3 | `servicios/svc-catalogo/` (`src/worker.ts`) |
-| Servicio de búsqueda | `svc-busqueda` | Node.js + TypeScript + Express | OpenSearch (`productos`) | `servicios/svc-busqueda/` |
-| Servicio de logística | `svc-logistica` | Node.js + TypeScript + Express | PostgreSQL (`logistica`) | `servicios/svc-logistica/` |
-| Importador de couriers | `logistica-importador` | misma imagen que `svc-logistica` | PostgreSQL (`logistica`), S3 | `servicios/svc-logistica/` (`src/importador.ts`) |
-| Servicio de pagos | `svc-pagos` | Node.js + TypeScript + Express | PostgreSQL (`pagos`, instancia propia) | `servicios/svc-pagos/` |
-| Procesos de pagos | `pagos-procesos` | misma imagen que `svc-pagos` | PostgreSQL (`pagos`) | `servicios/svc-pagos/` (`src/procesos/`) |
+| Aplicación              | Contenedor C4            | Tecnología                               | BD / almacenamiento                      | Carpeta                                              |
+| ------------------------ | ------------------------ | ----------------------------------------- | ---------------------------------------- | ---------------------------------------------------- |
+| Web Qhatu                | Web Qhatu                | React + TypeScript (Vite), PWA responsive | —                                       | `frontend/web-qhatu/`                              |
+| Back-office              | Back-office              | React + TypeScript (Vite)                 | —                                       | `frontend/backoffice/`                             |
+| Servicio de pedidos      | `svc-pedidos`          | Node.js + TypeScript + Express            | PostgreSQL (`pedidos`), Redis          | `servicios/svc-pedidos/`                           |
+| Worker de notificaciones | `svc-notificaciones`   | Node.js + TypeScript                      | PostgreSQL (`pedidos`)                 | `servicios/svc-notificaciones/`                    |
+| Servicio de vendedores   | `svc-vendedores`       | Node.js + TypeScript + Express            | PostgreSQL (`vendedores`), Redis, S3   | `servicios/svc-vendedores/`                        |
+| Servicio de catálogo    | `svc-catalogo`         | Node.js + TypeScript + Express            | PostgreSQL (`catalogo`), S3            | `servicios/svc-catalogo/`                          |
+| Worker de cargas masivas | `svc-catalogo-worker`  | misma imagen que `svc-catalogo`         | PostgreSQL (`catalogo`), S3            | `servicios/svc-catalogo/` (`src/worker.ts`)      |
+| Servicio de búsqueda    | `svc-busqueda`         | Node.js + TypeScript + Express            | OpenSearch (`productos`)               | `servicios/svc-busqueda/`                          |
+| Servicio de logística   | `svc-logistica`        | Node.js + TypeScript + Express            | PostgreSQL (`logistica`)               | `servicios/svc-logistica/`                         |
+| Importador de couriers   | `logistica-importador` | misma imagen que `svc-logistica`        | PostgreSQL (`logistica`), S3           | `servicios/svc-logistica/` (`src/importador.ts`) |
+| Servicio de pagos        | `svc-pagos`            | Node.js + TypeScript + Express            | PostgreSQL (`pagos`, instancia propia) | `servicios/svc-pagos/`                             |
+| Procesos de pagos        | `pagos-procesos`       | misma imagen que `svc-pagos`            | PostgreSQL (`pagos`)                   | `servicios/svc-pagos/` (`src/procesos/`)         |
 
 ## Estructura
 
