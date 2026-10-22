@@ -49,7 +49,7 @@ export function validarProductoIds(productoIds: unknown): string[] {
 // Un producto sin stock nunca debe mostrarse como disponible: Pedidos lo vendería sin poder entregarlo.
 export function determinarEstado(producto: Pick<Producto, 'stock' | 'activo'>): EstadoProducto {
   if (!producto.activo) return 'no_disponible';
-  return producto.stock >= 0 ? 'disponible' : 'agotado';
+  return producto.stock > 0 ? 'disponible' : 'agotado';
 }
 
 // El monto viaja como cadena con 2 decimales para no perder precisión en JSON.
