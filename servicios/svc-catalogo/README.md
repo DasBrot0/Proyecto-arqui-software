@@ -41,3 +41,10 @@ Puntos de entrada adicionales (requieren `npm run build` previo):
 - `npm run worker` ejecuta `src/worker.ts` (svc-catalogo-worker, worker de cargas masivas).
 
 Pruebas: `npm test -w @qhatu/svc-catalogo`. Imagen: `docker build -t svc-catalogo servicios/svc-catalogo`.
+
+## Implementado hasta ahora (demo del tema DevOps, 0.2.3)
+
+- `POST /v1/precios-stock/consultas` según el contrato, con un repositorio en memoria (`src/adaptadores/salida`). Las reglas de estado y precio están en `src/dominio/precio-stock.ts`.
+- `GET /metricas` en formato Prometheus: `http_solicitudes_total` (por método, ruta y código) y `http_duracion_segundos` (histograma). La configuración de Prometheus, Alertmanager y Grafana está en [`infra/observabilidad`](../../infra/observabilidad/README.md).
+- `PORCENTAJE_FALLAS` (0 a 100) simula fallas de la base para probar las alertas.
+- `npm test` corre las pruebas unitarias y de integración con un umbral de cobertura de 80% (`vitest.config.ts`). `npm run trafico` genera carga contra el servicio.

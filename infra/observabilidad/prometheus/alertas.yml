@@ -1,0 +1,23 @@
+# Reglas de alerta del escenario de disponibilidad de svc-catalogo
+groups:
+  - name: svc-catalogo
+    rules:
+      - alert: ServicioCaido
+        expr: up{job="svc-catalogo"} == 0
+        for: 15s
+        labels:
+          severidad: critica
+        annotations:
+          resumen: svc-catalogo no responde al scraping de métricas
+          descripcion: Prometheus no puede leer /metricas desde hace más de 15 segundos.
+
+      - alert: TasaErroresAlta
+        expr: |
+          sum(rate(http_solicitudes_total{job="svc-catalogo", codigo=~"5.."}[30s]))
+            / sum(rate(http_solicitudes_total{job="svc-catalogo"}[30s])) > 0.05
+        for: 30s
+        labels:
+          severidad: alta
+        annotations:
+          resumen: Más del 5% de las solicitudes a svc-catalogo terminan en 5xx
+          descripcion: 'Tasa de errores actual: {{ $value | humanizePercentage }}'

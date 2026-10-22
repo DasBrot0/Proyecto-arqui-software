@@ -1,0 +1,36 @@
+# Reglas propias de seguridad para el pipeline (SAST).
+# Se calibran para bloquear solo lo que el equipo considera grave (severity: ERROR).
+rules:
+  - id: credencial-en-codigo
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Posible credencial escrita en el código ($NOMBRE). Léela de una variable de entorno
+      o de AWS Secrets Manager; si ya se subió, hay que rotarla.
+    patterns:
+      - pattern-either:
+          - pattern: const $NOMBRE = "$VALOR"
+          - pattern: let $NOMBRE = "$VALOR"
+          - pattern: '{..., $NOMBRE: "$VALOR", ...}'
+      - metavariable-regex:
+          metavariable: $NOMBRE
+          regex: (?i).*(clave|secret|password|contrasena|token|api_?key).*
+      - metavariable-regex:
+          metavariable: $VALOR
+          regex: .{8,}
+
+  - id: sql-concatenado
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >-
+      Consulta SQL armada con datos de la solicitud. Usa parámetros ($1, $2...) en lugar de
+      concatenar o interpolar valores (inyección SQL).
+    pattern-either:
+      - pattern: $DB.query(`...${$X}...`, ...)
+      - pattern: $DB.query("..." + $X, ...)
+
+  - id: uso-de-eval
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: eval ejecuta texto como código; no se permite.
+    pattern: eval(...)

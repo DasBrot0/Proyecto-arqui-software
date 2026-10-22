@@ -9,13 +9,13 @@ services:
       POSTGRES_PASSWORD: qhatu
       POSTGRES_DB: postgres
     ports:
-      - "5432:5432"
+      - '5432:5432'
     volumes:
       - postgres-datos:/var/lib/postgresql/data
       # Crea una base lógica por módulo la primera vez que se inicializa el volumen
       - ./infra/local/postgres/crear-bases.sql:/docker-entrypoint-initdb.d/crear-bases.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U qhatu"]
+      test: ['CMD-SHELL', 'pg_isready -U qhatu']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -23,7 +23,7 @@ services:
   redis:
     image: redis:7
     ports:
-      - "6379:6379"
+      - '6379:6379'
 
   rabbitmq:
     image: rabbitmq:3-management
@@ -31,22 +31,70 @@ services:
       RABBITMQ_DEFAULT_USER: qhatu
       RABBITMQ_DEFAULT_PASS: qhatu
     ports:
-      - "5672:5672"     # AMQP
-      - "15672:15672"   # Consola de administración
+      - '5672:5672' # AMQP
+      - '15672:15672' # Consola de administración
 
   opensearch:
     image: opensearchproject/opensearch:2
     environment:
       discovery.type: single-node
-      DISABLE_SECURITY_PLUGIN: "true"   # solo desarrollo
-      DISABLE_INSTALL_DEMO_CONFIG: "true"
-      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+      DISABLE_SECURITY_PLUGIN: 'true' # solo desarrollo
+      DISABLE_INSTALL_DEMO_CONFIG: 'true'
+      OPENSEARCH_JAVA_OPTS: '-Xms512m -Xmx512m'
     ulimits:
       memlock:
         soft: -1
         hard: -1
     ports:
-      - "9200:9200"
+      - '9200:9200'
+
+  # --- Observabilidad (demo): docker compose --profile observabilidad up -d --build ---
+  # Ver infra/observabilidad/README.md
+
+  svc-catalogo:
+    profiles: [observabilidad]
+    build: ./servicios/svc-catalogo
+    environment:
+      PORT: '3000'
+      PORCENTAJE_FALLAS: ${PORCENTAJE_FALLAS:-0} # simula fallas de la base para probar alertas
+    ports:
+      - '3000:3000'
+
+  prometheus:
+    profiles: [observabilidad]
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./infra/observabilidad/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/observabilidad/prometheus/alertas.yml:/etc/prometheus/alertas.yml:ro
+    ports:
+      - '9090:9090'
+
+  alertmanager:
+    profiles: [observabilidad]
+    image: prom/alertmanager:v0.27.0
+    volumes:
+      - ./infra/observabilidad/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - '9093:9093'
+
+  notificador:
+    profiles: [observabilidad]
+    image: mendhak/http-https-echo:35
+    environment:
+      HTTP_PORT: '8080'
+      LOG_IGNORE_PATH: '/salud'
+
+  grafana:
+    profiles: [observabilidad]
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin # solo desarrollo
+    volumes:
+      - ./infra/observabilidad/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observabilidad/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - '3001:3000'
 
 volumes:
   postgres-datos:

@@ -13,6 +13,17 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "lint": "npm run lint --workspaces --if-present"
+    "lint": "npm run lint --workspaces --if-present",
+    "prepare": "husky",
+    "formato": "prettier --write .",
+    "formato:verificar": "prettier --check ."
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^15.2.10",
+    "prettier": "3.9.10"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,json,yml,yaml}": "prettier --write"
   }
 }

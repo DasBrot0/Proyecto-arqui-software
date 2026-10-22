@@ -1,13 +1,6 @@
-import express from 'express';
-
-const app = express();
-
-// Único endpoint por ahora; la lógica de negocio se agregará después.
-app.get('/salud', (_req, res) => {
-  res.json({ estado: 'ok' });
-});
+import { crearApp } from './app';
 
 const puerto = Number(process.env.PORT ?? 3000);
-app.listen(puerto, () => {
+crearApp().listen(puerto, () => {
   console.log('svc-catalogo escuchando en el puerto ' + puerto);
 });

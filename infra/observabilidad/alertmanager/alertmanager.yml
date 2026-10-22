@@ -1,0 +1,14 @@
+# En producción el receptor sería Slack, correo o Amazon SNS; en la demo es un webhook
+# que imprime la alerta en los logs del contenedor "notificador".
+route:
+  receiver: equipo-catalogo
+  group_by: ['alertname']
+  group_wait: 5s
+  group_interval: 30s
+  repeat_interval: 5m
+
+receivers:
+  - name: equipo-catalogo
+    webhook_configs:
+      - url: http://notificador:8080/alertas
+        send_resolved: true
