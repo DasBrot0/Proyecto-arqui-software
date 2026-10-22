@@ -1,6 +1,6 @@
 # svc-pedidos
 
-Carrito, checkout con validación de precio y stock, división en subpedidos, inicio del cobro y estados del pedido. El carrito y las claves de idempotencia se guardan en Redis.
+Carrito, checkout con validación de precio y stock, división en subpedidos, inicio del cobro y estados del pedido. El carrito se guarda en Redis; los eventos ya procesados se registran en la tabla `evento_procesado` de la base `pedidos`, en la misma transacción que el cambio de estado (ADR-TAC-PED-07).
 
 - **Módulo:** Carrito, Pedidos y Notificaciones (diagrama de contenedores 6.2, componentes en 6.3).
 - **Base de datos:** pedidos.
