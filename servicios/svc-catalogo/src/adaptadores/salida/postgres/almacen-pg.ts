@@ -1,0 +1,289 @@
+import type { Pool, PoolClient } from 'pg';
+import type { Categoria, ProductoCatalogo } from '../../../dominio/catalogo';
+import type { Carga, Transaccion, UnidadDeTrabajo } from '../../../dominio/puertos';
+import type { ValidadorEventos } from '../mensajeria/validador-eventos';
+import { OutboxPg, RegistroEventosProcesadosPg } from './outbox-pg';
+import { enTransaccion } from './pool';
+
+// Repositorio de catálogo sobre PostgreSQL (base `catalogo`). Todas las consultas usan parámetros.
+
+type Ejecutor = Pick<PoolClient, 'query'>;
+
+const COLUMNAS = `id, vendedor_id, categoria_id, titulo, descripcion, precio, stock, activo,
+  oculto_por_suspension, estado_moderacion, atributos, unidades_vendidas, version, actualizado_en`;
+
+interface FilaProducto {
+  id: string;
+  vendedor_id: string;
+  categoria_id: string | null;
+  titulo: string;
+  descripcion: string;
+  precio: string;
+  stock: number;
+  activo: boolean;
+  oculto_por_suspension: boolean;
+  estado_moderacion: ProductoCatalogo['estadoModeracion'];
+  atributos: Record<string, unknown>;
+  unidades_vendidas: number;
+  version: number;
+  actualizado_en: Date;
+}
+
+export function aProducto(f: FilaProducto): ProductoCatalogo {
+  return {
+    id: f.id,
+    vendedorId: f.vendedor_id,
+    categoriaId: f.categoria_id,
+    titulo: f.titulo,
+    descripcion: f.descripcion,
+    precio: Number(f.precio),
+    stock: f.stock,
+    activo: f.activo,
+    ocultoPorSuspension: f.oculto_por_suspension,
+    estadoModeracion: f.estado_moderacion,
+    atributos: f.atributos,
+    unidadesVendidas: f.unidades_vendidas,
+    version: f.version,
+    actualizadoEn: f.actualizado_en,
+  };
+}
+
+interface FilaCarga {
+  id: string;
+  vendedor_id: string;
+  archivo: string;
+  estado: Carga['estado'];
+  cancelar: boolean;
+  filas_leidas: number;
+  filas_validas: number;
+  filas_rechazadas: number;
+  errores: Carga['errores'];
+  creado_en: Date;
+}
+
+const aCarga = (f: FilaCarga): Carga => ({
+  id: f.id,
+  vendedorId: f.vendedor_id,
+  archivo: f.archivo,
+  estado: f.estado,
+  cancelar: f.cancelar,
+  filasLeidas: f.filas_leidas,
+  filasValidas: f.filas_validas,
+  filasRechazadas: f.filas_rechazadas,
+  errores: f.errores,
+  creadoEn: f.creado_en,
+});
+
+// Las filas preparadas guardan el producto como JSON; las fechas vuelven como texto.
+const desdeJson = (p: ProductoCatalogo): ProductoCatalogo => ({
+  ...p,
+  actualizadoEn: new Date(p.actualizadoEn),
+});
+
+function transaccion(c: Ejecutor, validador?: ValidadorEventos): Transaccion {
+  const productos = async (sql: string, params: unknown[]) =>
+    (await c.query<FilaProducto>(sql, params)).rows.map(aProducto);
+  return {
+    productos: {
+      buscarPorIds: (ids) =>
+        productos(`SELECT ${COLUMNAS} FROM producto WHERE id = ANY($1::uuid[])`, [ids]),
+      obtener: async (id) =>
+        (await productos(`SELECT ${COLUMNAS} FROM producto WHERE id = $1`, [id]))[0] ?? null,
+      porVendedor: (vendedorId) =>
+        productos(
+          `SELECT ${COLUMNAS} FROM producto WHERE vendedor_id = $1 ORDER BY actualizado_en DESC`,
+          [vendedorId],
+        ),
+      listar: (pagina, tamano) =>
+        productos(`SELECT ${COLUMNAS} FROM producto ORDER BY id LIMIT $1 OFFSET $2`, [
+          tamano,
+          (pagina - 1) * tamano,
+        ]),
+      guardar: async (p) => {
+        await c.query(
+          `INSERT INTO producto (${COLUMNAS})
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+           ON CONFLICT (id) DO UPDATE SET categoria_id = $3, titulo = $4, descripcion = $5,
+             precio = $6, stock = $7, activo = $8, oculto_por_suspension = $9,
+             estado_moderacion = $10, atributos = $11, unidades_vendidas = $12, version = $13,
+             actualizado_en = $14`,
+          [
+            p.id,
+            p.vendedorId,
+            p.categoriaId,
+            p.titulo,
+            p.descripcion,
+            p.precio,
+            p.stock,
+            p.activo,
+            p.ocultoPorSuspension,
+            p.estadoModeracion,
+            JSON.stringify(p.atributos),
+            p.unidadesVendidas,
+            p.version,
+            p.actualizadoEn,
+          ],
+        );
+      },
+      // Bloquea la fila: dos pagos simultáneos del mismo producto se aplican uno tras otro
+      descontarStock: async (id, cantidad) => {
+        const { rows } = await c.query<{ stock: number }>(
+          'SELECT stock FROM producto WHERE id = $1 FOR UPDATE',
+          [id],
+        );
+        if (rows.length === 0) return null;
+        const descontado = Math.min(rows[0].stock, cantidad);
+        const [producto] = await productos(
+          `UPDATE producto SET stock = stock - $2, unidades_vendidas = unidades_vendidas + $2,
+             version = version + 1, actualizado_en = now()
+           WHERE id = $1 RETURNING ${COLUMNAS}`,
+          [id, descontado],
+        );
+        return { producto, descontado };
+      },
+      reponerStock: async (id, cantidad) =>
+        (
+          await productos(
+            `UPDATE producto SET stock = stock + $2,
+               unidades_vendidas = GREATEST(unidades_vendidas - $2, 0),
+               version = version + 1, actualizado_en = now()
+             WHERE id = $1 RETURNING ${COLUMNAS}`,
+            [id, cantidad],
+          )
+        )[0] ?? null,
+      ocultarPorVendedor: (vendedorId) =>
+        productos(
+          `UPDATE producto SET oculto_por_suspension = true, version = version + 1,
+             actualizado_en = now()
+           WHERE vendedor_id = $1 AND NOT oculto_por_suspension RETURNING ${COLUMNAS}`,
+          [vendedorId],
+        ),
+    },
+    categorias: {
+      listar: async () =>
+        (
+          await c.query<Categoria>(
+            'SELECT id, nombre, padre_id AS "padreId" FROM categoria ORDER BY nombre',
+          )
+        ).rows,
+      obtener: async (id) =>
+        (
+          await c.query<Categoria>(
+            'SELECT id, nombre, padre_id AS "padreId" FROM categoria WHERE id = $1',
+            [id],
+          )
+        ).rows[0] ?? null,
+      guardar: async (cat) => {
+        await c.query(
+          `INSERT INTO categoria (id, nombre, padre_id) VALUES ($1, $2, $3)
+           ON CONFLICT (id) DO UPDATE SET nombre = $2, padre_id = $3, actualizado_en = now()`,
+          [cat.id, cat.nombre, cat.padreId],
+        );
+      },
+    },
+    movimientos: {
+      registrar: async (pedidoId, productoId, cantidad, tipo) => {
+        await c.query(
+          `INSERT INTO movimiento_stock (pedido_id, producto_id, cantidad, tipo)
+           VALUES ($1, $2, $3, $4)`,
+          [pedidoId, productoId, cantidad, tipo],
+        );
+      },
+      porReponer: async (pedidoId) =>
+        (
+          await c.query<{ productoId: string; cantidad: number }>(
+            `SELECT producto_id AS "productoId",
+                    SUM(CASE WHEN tipo = 'DESCUENTO' THEN cantidad ELSE -cantidad END)::int
+                      AS cantidad
+               FROM movimiento_stock WHERE pedido_id = $1
+              GROUP BY producto_id
+             HAVING SUM(CASE WHEN tipo = 'DESCUENTO' THEN cantidad ELSE -cantidad END) > 0`,
+            [pedidoId],
+          )
+        ).rows,
+    },
+    reglas: {
+      activas: async () =>
+        (
+          await c.query<{ tipo: 'termino' | 'expresion'; valor: string }>(
+            'SELECT tipo, valor FROM regla_moderacion WHERE activo',
+          )
+        ).rows,
+    },
+    cargas: {
+      crear: async (k) => {
+        await c.query(
+          'INSERT INTO carga (id, vendedor_id, archivo, estado) VALUES ($1, $2, $3, $4)',
+          [k.id, k.vendedorId, k.archivo, k.estado],
+        );
+      },
+      obtener: async (id) => {
+        const { rows } = await c.query<FilaCarga>('SELECT * FROM carga WHERE id = $1', [id]);
+        return rows[0] ? aCarga(rows[0]) : null;
+      },
+      tomarPendiente: async () => {
+        const { rows } = await c.query<FilaCarga>(
+          `UPDATE carga SET estado = 'PROCESANDO', actualizado_en = now()
+            WHERE id = (SELECT id FROM carga WHERE estado = 'PENDIENTE' ORDER BY creado_en
+                         LIMIT 1 FOR UPDATE SKIP LOCKED)
+            RETURNING *`,
+        );
+        return rows[0] ? aCarga(rows[0]) : null;
+      },
+      solicitarCancelacion: async (id) => {
+        await c.query('UPDATE carga SET cancelar = true, actualizado_en = now() WHERE id = $1', [
+          id,
+        ]);
+      },
+      actualizarProgreso: async (id, p) => {
+        await c.query(
+          `UPDATE carga SET filas_leidas = $2, filas_validas = $3, filas_rechazadas = $4,
+             errores = $5, actualizado_en = now() WHERE id = $1`,
+          [id, p.filasLeidas, p.filasValidas, p.filasRechazadas, JSON.stringify(p.errores)],
+        );
+      },
+      guardarFilas: async (id, lista) => {
+        for (const p of lista) {
+          await c.query(
+            'INSERT INTO carga_fila (carga_id, producto_id, datos) VALUES ($1, $2, $3)',
+            [id, p.id, JSON.stringify(p)],
+          );
+        }
+      },
+      filasPreparadas: async (id) =>
+        (
+          await c.query<{ datos: ProductoCatalogo }>(
+            'SELECT datos FROM carga_fila WHERE carga_id = $1',
+            [id],
+          )
+        ).rows.map((f) => desdeJson(f.datos)),
+      descartarFilas: async (id) => {
+        await c.query('DELETE FROM carga_fila WHERE carga_id = $1', [id]);
+      },
+      finalizar: async (id, estado) => {
+        await c.query('UPDATE carga SET estado = $2, actualizado_en = now() WHERE id = $1', [
+          id,
+          estado,
+        ]);
+      },
+    },
+    outbox: new OutboxPg(c as PoolClient, validador),
+    eventos: new RegistroEventosProcesadosPg(c as PoolClient),
+  };
+}
+
+export class AlmacenCatalogoPg implements UnidadDeTrabajo {
+  constructor(
+    private readonly pool: Pool,
+    private readonly validador?: ValidadorEventos,
+  ) {}
+
+  ejecutar<T>(fn: (tx: Transaccion) => Promise<T>): Promise<T> {
+    return enTransaccion(this.pool, (cliente) => fn(transaccion(cliente, this.validador)));
+  }
+
+  // Lectura sin BEGIN, contra la instancia principal (precio y stock siempre vigentes)
+  leer<T>(fn: (tx: Transaccion) => Promise<T>): Promise<T> {
+    return fn(transaccion(this.pool as unknown as Ejecutor, this.validador));
+  }
+}
