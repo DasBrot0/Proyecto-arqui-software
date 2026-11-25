@@ -1,38 +1,47 @@
 # svc-notificaciones
 
-Worker que envía las notificaciones de cambio de estado por WhatsApp y correo, con colas separadas para mensajes transaccionales y de campaña. Reintenta si los proveedores no responden.
+Worker que convierte los eventos de dominio en mensajes de WhatsApp y correo para el comprador (RF-PED-11). No llama a los proveedores: delega en su **ambassador** (`notificaciones-ambassador`), un contenedor *sidecar* de la misma tarea que escucha en `http://localhost:9100` y aplica reintentos, timeout, interruptor de circuito, límite de tasa y métricas (patrón Ambassador). El worker no conoce las credenciales de los proveedores.
 
 - **Módulo:** Carrito, Pedidos y Notificaciones (diagrama de contenedores 6.2, componentes en 6.3).
-- **Base de datos:** esquema propio `notificaciones` dentro de la base `pedidos` del módulo, con su propio usuario, para el registro de envíos (ADR-PED-01).
-- **Tecnología:** Node.js 22 + TypeScript; worker sin HTTP.
+- **Base de datos:** esquema propio `notificaciones` dentro de la base `pedidos` (ADR-PED-01).
+- **Tecnología:** Node.js 22 + TypeScript; sin API pública (solo `GET /salud` y `GET /metricas`).
 
 ## Eventos
 
-Publica:
+Publica: ninguno.
 
-- Ninguno
+Consume de la cola durable `notificaciones.transaccional` (con `notificaciones.transaccional.dlq`):
 
-Consume:
+| Evento | Plantilla |
+| --- | --- |
+| `PagoConfirmado.v1` | `pago_confirmado` |
+| `PagoRechazado.v1` | `pago_rechazado` |
+| `EntregaConfirmada.v1` | `entrega_confirmada` |
+| `DisputaAbierta.v1` | `disputa_abierta` (solo si trae `pedidoId`) |
+| `ReembolsoEmitido.v1` | `reembolso_emitido` |
 
-- Eventos de los demás módulos (PagoConfirmado, EntregaConfirmada, etc.)
+## Flujo
 
-Los esquemas están en `contratos/eventos/`.
+1. El consumidor valida el evento contra `contratos/eventos` (Ajv).
+2. `Notificador` (dominio) obtiene el contacto del comprador por el puerto `DirectorioDestinatarios` (adaptador REST a `GET /v1/interno/pedidos/:id/contacto` de `svc-pedidos`).
+3. Arma un mensaje por canal con contacto y lo envía por el puerto `CanalNotificacion`, cuyo adaptador es `ClienteAmbassador` (`POST /v1/mensajes`, clave de idempotencia `<eventId>:<canal>`).
+4. Registra cada envío en `notificaciones.envio` (`ENVIADO`, `FALLIDO` o `DESCARTADO`), con clave única `(event_id, canal)`: un evento repetido o reintentado solo reenvía los canales que faltan.
+5. Si el ambassador responde `429`, `503` (circuito abierto) o `5xx`, el worker lanza el error y el consumidor reintenta con espera creciente; al agotar los intentos el mensaje queda en la DLQ (ESC-PED-02: 0 notificaciones perdidas). Un `4xx` (p. ej. número inválido) se registra como `DESCARTADO` sin reintentar.
 
-## APIs
+## Tablas
 
-No expone APIs: es un worker sin HTTP.
+`notificaciones.envio` y `notificaciones.migracion_aplicada` (`migraciones/001_notificaciones.sql`).
 
-## Estructura
+## Variables de entorno
 
-`src/config` (variables de entorno), `src/api` (controladores y middlewares), `src/dominio` (entidades, reglas y casos de uso), `src/adaptadores/entrada` (consumidores AMQP), `src/adaptadores/salida` (repositorios, clientes y terceros), `src/salud`.
+`PORT` (salud y métricas), `DATABASE_URL`, `RABBITMQ_URL`, `PEDIDOS_URL`, `AMBASSADOR_URL` (por defecto `http://localhost:9100`), `CONTRATOS_DIR`.
 
 ## Ejecutar
 
 ```bash
-docker compose up -d                 # desde la raíz: dependencias locales
-cp servicios/svc-notificaciones/.env.example servicios/svc-notificaciones/.env
-npm install                          # desde la raíz
-npm run dev -w @qhatu/svc-notificaciones
+docker compose up -d                                  # desde la raíz
+npm run dev -w @qhatu/notificaciones-ambassador       # el sidecar
+npm run dev -w @qhatu/svc-notificaciones              # el worker
 ```
 
 Pruebas: `npm test -w @qhatu/svc-notificaciones`. Imagen: `docker build -t svc-notificaciones servicios/svc-notificaciones`.
