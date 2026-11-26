@@ -13,6 +13,7 @@ WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
+COPY migraciones ./migraciones
 EXPOSE 3000
 USER node
 CMD ["node","dist/index.js"]

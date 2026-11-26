@@ -4,40 +4,63 @@ Cotización de envíos con tarifas por distrito, asignación de courier, guías,
 
 - **Módulo:** Logística (diagrama de contenedores 6.2, componentes en 6.3).
 - **Base de datos:** logistica.
-- **Tecnología:** Node.js 22 + TypeScript + Express; expone `GET /salud` para el ALB.
+- **Tecnología:** Node.js 22 + TypeScript + Express; expone `GET /salud` para el ALB y `GET /metricas` (Prometheus, incluye `courier_interruptor_abierto`).
+
+## Patrones
+
+- **Strangler Fig** (patrón cloud del módulo, en su forma evolutiva): la columna `modo_integracion` (`ARCHIVO` | `API`) de la tabla `courier` es la marca por courier. La fachada `FachadaCourier` (puerto `Courier`) enruta: los couriers en `API` usan su adaptador y envían estados por webhook; los que siguen en `ARCHIVO` numeran la guía en Qhatu y reportan estados por el importador. Migrar un courier es `PATCH /v1/couriers/:id {modoIntegracion: "API"}`: el importador deja de procesarlo, su webhook se activa y los consumidores siguen recibiendo el mismo `EntregaConfirmada`. Cuando ningún courier quede en `ARCHIVO`, el importador se retira.
+- **Pipe-and-Filter** en `logistica-importador`: `descargar` (puerto `FuenteArchivos`) → `parsear` (CSV) → `normalizar` (equivalencias al modelo común) → `persistir/publicar` (mismo caso de uso que el webhook). Ver `src/dominio/importacion.ts`.
+- **Interruptor de circuito por courier** (`opossum`, tiempo de espera de 5 s) y reasignación al siguiente courier más barato si uno no responde (ESC-LOG-01).
+- **Publicar-suscribir** con outbox (`EntregaConfirmada` en la misma transacción que el estado) y consumidores idempotentes (`evento_procesado`).
+- **Capas con inversión de dependencias**: `api` → `dominio` (puertos `Courier`, `FuenteArchivos`, `CifradorCampos`, `UnidadDeTrabajo`) ← `adaptadores`.
+
+## Endpoints (`/v1`)
+
+| Método y ruta | Quién | Descripción |
+| --- | --- | --- |
+| `POST /v1/cotizaciones` | svc-pedidos | `{distritoOrigen, distritoDestino, items}` → `{costo, moneda, plazoDias, courierId}` (`contratos/apis/cotizaciones.v1.yaml`). Usa las tablas `tarifa` y `cobertura` (sin llamar al courier); sin cobertura aplica la `tarifa_respaldo` del distrito; sin respaldo responde `422`. Se estima 1 kg por unidad. |
+| `GET /v1/envios/:subpedidoId` | comprador, vendedor o coordinador (`X-Usuario-Id`, `X-Rol`) | Último estado conocido e historial; no expone los datos cifrados del destinatario. |
+| `GET /v1/couriers` | coordinador | Couriers con su `modoIntegracion`. |
+| `PATCH /v1/couriers/:id` | coordinador | `{modoIntegracion: ARCHIVO\|API}` (Strangler Fig). |
+| `POST /v1/webhooks/couriers/:courierId` | courier (vía API Gateway) | Cuerpo `{guia, estado, fecha, evidencia?: {tipo: foto\|firma\|codigo, ref}}` firmado con HMAC-SHA256 del cuerpo crudo en `X-Firma` (hex, admite prefijo `sha256=`). Firma inválida → `401`; correcto → `202 {resultado: aplicado\|ignorado}`. Solo couriers en modo `API`. |
+
+Estados comunes: `CREADO`, `GUIA_GENERADA`, `RECOGIDO`, `EN_TRANSITO`, `EN_REPARTO`, `ENTREGADO`, `FALLIDO`, `DEVUELTO`, `ANULADO`. Un estado duplicado o tardío (transición no permitida) se ignora sin efectos, por lo que `EntregaConfirmada` se escribe una sola vez. `ENTREGADO` exige evidencia.
 
 ## Eventos
 
-Publica:
-
-- EntregaConfirmada (con outbox)
+Publica (outbox, cada 5 s): `EntregaConfirmada` (incluye `compradorId` cuando se conoce).
 
 Consume:
 
-- SubpedidoCreado
-- PedidoCancelado
+- `SubpedidoCreado` en `logistica.subpedido-creado`: crea el envío (dirección cifrada por campo) y genera la guía con el courier más barato que cubre el destino; si ninguno responde, queda `CREADO` y se reintenta cada `INTERVALO_REINTENTO_GUIAS_MS`.
+- `PedidoCancelado` en `logistica.pedido-cancelado`: compensación, anula los envíos aún no recogidos (`ANULADO`) y avisa al courier; los ya recogidos requieren devolución.
 
-Los esquemas están en `contratos/eventos/`.
+Cada cola tiene su DLQ (`<cola>.dlq`). Los esquemas están en `contratos/eventos/`.
 
-## APIs
+## Tablas (`migraciones/001_logistica.sql`, con datos iniciales)
 
-Expone la cotización (`contratos/apis/cotizaciones.v1.yaml`) y recibe los webhooks firmados de los couriers a través del API Gateway.
+`courier` (con `modo_integracion`), `cobertura`, `tarifa` (céntimos), `tarifa_respaldo`, `equivalencia_estado`, `transicion_permitida`, `envio`, `estado_envio`, `outbox`, `evento_procesado`. Couriers de ejemplo: `courier-rapido` y `courier-andino` (API, adaptadores simulados) y `courier-provincia` (ARCHIVO, códigos `10`…`60`).
+
+## logistica-importador
+
+`npm run importador -w @qhatu/svc-logistica` (tras `npm run build`). Lee `IMPORTADOR_DIRECTORIO/<courierId>/*.csv` (adaptador local; en producción, SFTP + copia en S3) solo de couriers en modo `ARCHIVO`, con cabecera `guia,estado,fecha,evidencia_tipo,evidencia_ref`, aplica cada estado y mueve el archivo a `procesados/`. Imprime un reporte con filas aplicadas, ignoradas y rechazadas.
+
+## Variables de entorno
+
+`PORT`, `DATABASE_URL`, `RABBITMQ_URL`, `CONTRATOS_DIR`, `CLAVE_MAESTRA_DATOS` (solo desarrollo; en producción, `SECRETO_COURIERS` en Secrets Manager), `SECRETOS_WEBHOOK_COURIERS` (`courier=secreto,...`), `COURIERS_PORCENTAJE_FALLAS`, `INTERVALO_OUTBOX_MS`, `INTERVALO_REINTENTO_GUIAS_MS`, `IMPORTADOR_DIRECTORIO`. Ver `.env.example`.
 
 ## Estructura
 
-`src/config` (variables de entorno), `src/api` (controladores y middlewares), `src/dominio` (entidades, reglas y casos de uso), `src/adaptadores/entrada` (consumidores AMQP), `src/adaptadores/salida` (repositorios, clientes y terceros), `src/salud`.
+`src/dominio` (`modelo.ts`, `cotizacion.ts`, `envios.ts`, `importacion.ts`, `puertos.ts`), `src/api` (`rutas.ts`, `webhooks.ts`), `src/adaptadores/entrada` (consumidores AMQP), `src/adaptadores/salida` (`couriers/` con la fachada y los adaptadores, `archivos/`, `postgres/`, `memoria/`, `mensajeria/`, `cifrado/`), `src/composicion.ts` (raíz de composición común), `src/index.ts`, `src/importador.ts`, `migraciones/`.
 
 ## Ejecutar
 
 ```bash
 docker compose up -d                 # desde la raíz: dependencias locales
-cp servicios/svc-logistica/.env.example servicios/svc-logistica/.env
 npm install                          # desde la raíz
+export CLAVE_MAESTRA_DATOS=solo-desarrollo-cambiar-esta-clave
+export SECRETOS_WEBHOOK_COURIERS=courier-rapido=desarrollo-rapido
 npm run dev -w @qhatu/svc-logistica
 ```
 
-Puntos de entrada adicionales (requieren `npm run build` previo):
-
-- `npm run importador` ejecuta `src/importador.ts` (logistica-importador, tarea programada diaria).
-
-Pruebas: `npm test -w @qhatu/svc-logistica`. Imagen: `docker build -t svc-logistica servicios/svc-logistica`.
+Pruebas: `npm test -w @qhatu/svc-logistica` (unitarias, filtros y tubería del importador, API con adaptadores en memoria; las de PostgreSQL se saltan si la base no responde). Imagen: `docker build -t svc-logistica servicios/svc-logistica`.
