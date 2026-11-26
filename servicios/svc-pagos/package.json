@@ -7,24 +7,30 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "lint": "tsc --noEmit",
     "proceso:liberacion": "node dist/procesos/liberacion.js",
     "proceso:conciliacion": "node dist/procesos/conciliacion.js",
     "proceso:liquidacion": "node dist/procesos/liquidacion.js",
-    "proceso:facturacion": "node dist/procesos/facturacion.js"
+    "proceso:facturacion": "node dist/procesos/facturacion.js",
+    "simular-webhook": "tsx scripts/simular-webhook.ts"
   },
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "^3.700.0",
+    "ajv": "^8.17.0",
+    "ajv-formats": "^3.0.1",
     "amqplib": "^0.10.5",
     "express": "^5.1.0",
-    "pg": "^8.13.0"
+    "pg": "^8.13.0",
+    "prom-client": "^15.1.3"
   },
   "devDependencies": {
     "@types/amqplib": "^0.10.6",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.10",
+    "@types/supertest": "^6.0.2",
+    "supertest": "^7.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
