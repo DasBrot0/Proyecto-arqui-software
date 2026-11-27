@@ -5,7 +5,8 @@ import { iniciarConsumidor } from './consumidor-eventos';
 
 // Colas de svc-pedidos:
 // - `pedidos.pago`: PagoConfirmado.v1 y PagoRechazado.v1 (ADR-TAC-PED-07)
-// - `pedidos.eventos`: EntregaConfirmada.v1 y ReembolsoEmitido.v1
+// - `pedidos.eventos`: EntregaConfirmada.v1, ReembolsoEmitido.v1, DisputaAbierta.v1 y
+//   DisputaResuelta.v1 (estado `en_disputa`)
 export async function iniciarConsumidores(
   canal: Channel,
   saga: SagaCompra,
@@ -25,6 +26,8 @@ export async function iniciarConsumidores(
     manejadores: {
       EntregaConfirmada: (e) => saga.alConfirmarEntrega(e),
       ReembolsoEmitido: (e) => saga.alEmitirReembolso(e),
+      DisputaAbierta: (e) => saga.alAbrirDisputa(e),
+      DisputaResuelta: (e) => saga.alResolverDisputa(e),
     },
   });
 }

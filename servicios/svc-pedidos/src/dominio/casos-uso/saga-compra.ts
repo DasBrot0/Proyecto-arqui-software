@@ -155,6 +155,37 @@ export class SagaCompra {
     });
   }
 
+  // Disputas coreografiadas (8.2): DisputaAbierta deja el subpedido en `en_disputa`
+  async alAbrirDisputa(evento: EventoDominio): Promise<void> {
+    const { subpedidoId } = evento.datos as { subpedidoId: string };
+    await this.uow.ejecutar(async (tx) => {
+      if (!(await tx.eventos.registrar(evento.eventId, evento.tipo))) return;
+      const sp = await this.subpedidoDelEvento(tx, subpedidoId);
+      await this.transicionar(tx, 'subpedido', sp.id, sp.estado, 'en_disputa', 'DisputaAbierta');
+    });
+  }
+
+  // A favor del vendedor el subpedido vuelve a `entregado`; a favor del comprador o parcial se
+  // queda en `en_disputa` hasta que Pagos publique ReembolsoEmitido (pasa a `reembolsado`).
+  async alResolverDisputa(evento: EventoDominio): Promise<void> {
+    const { subpedidoId, resolucion } = evento.datos as {
+      subpedidoId: string;
+      resolucion: 'a_favor_comprador' | 'a_favor_vendedor' | 'parcial';
+    };
+    await this.uow.ejecutar(async (tx) => {
+      if (!(await tx.eventos.registrar(evento.eventId, evento.tipo))) return;
+      if (resolucion !== 'a_favor_vendedor') return;
+      const sp = await this.subpedidoDelEvento(tx, subpedidoId);
+      await this.transicionar(tx, 'subpedido', sp.id, sp.estado, 'entregado', 'DisputaResuelta');
+    });
+  }
+
+  private async subpedidoDelEvento(tx: TransaccionPedidos, subpedidoId: string) {
+    const sp = await tx.pedidos.obtenerSubpedido(subpedidoId);
+    if (!sp) throw new NoEncontradoError(`Subpedido ${subpedidoId} no encontrado`);
+    return sp;
+  }
+
   // RF-PED-10: el comprador cancela antes de que algún subpedido se despache
   async cancelarPorComprador(compradorId: string, pedidoId: string): Promise<void> {
     await this.uow.ejecutar(async (tx) => {

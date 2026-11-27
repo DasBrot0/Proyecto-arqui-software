@@ -215,6 +215,108 @@ describe('SagaCompra', () => {
     expect((await almacen.obtener(pedido.id))?.estado).toBe('reembolsado');
   });
 
+  describe('disputas', () => {
+    const DISPUTA = '44444444-4444-4444-8444-444444444444';
+
+    async function subpedidoEntregado() {
+      const entorno = await pedidoCreado();
+      await entorno.saga.alConfirmarPago(pagoConfirmado(entorno.pedido.id));
+      const sp = entorno.pedido.subpedidos[0];
+      await entorno.saga.alConfirmarEntrega(
+        crearEvento(
+          'EntregaConfirmada',
+          'svc-logistica',
+          {
+            subpedidoId: sp.id,
+            pedidoId: entorno.pedido.id,
+            vendedorId: sp.vendedorId,
+            entregadoEn: new Date().toISOString(),
+            evidencia: { tipo: 'codigo', ref: '1234' },
+          },
+          'c',
+        ),
+      );
+      return { ...entorno, sp };
+    }
+
+    const disputaAbierta = (subpedidoId: string) =>
+      crearEvento(
+        'DisputaAbierta',
+        'svc-vendedores',
+        {
+          disputaId: DISPUTA,
+          subpedidoId,
+          vendedorId: VENDEDOR_A,
+          motivo: 'Producto dañado',
+          abiertaEn: new Date().toISOString(),
+        },
+        'c',
+      );
+
+    const disputaResuelta = (subpedidoId: string, resolucion: string) =>
+      crearEvento(
+        'DisputaResuelta',
+        'svc-vendedores',
+        { disputaId: DISPUTA, subpedidoId, vendedorId: VENDEDOR_A, resolucion },
+        'c',
+      );
+
+    it('DisputaAbierta pasa el subpedido a en_disputa una sola vez', async () => {
+      const { saga, almacen, sp } = await subpedidoEntregado();
+      const evento = disputaAbierta(sp.id);
+      await saga.alAbrirDisputa(evento);
+      await saga.alAbrirDisputa(evento); // duplicado
+      expect((await almacen.obtenerSubpedido(sp.id))?.estado).toBe('en_disputa');
+      expect(almacen.historial.filter((h) => h.motivo === 'DisputaAbierta')).toHaveLength(1);
+    });
+
+    it('a favor del vendedor el subpedido vuelve a entregado', async () => {
+      const { saga, almacen, sp } = await subpedidoEntregado();
+      await saga.alAbrirDisputa(disputaAbierta(sp.id));
+      await saga.alResolverDisputa(disputaResuelta(sp.id, 'a_favor_vendedor'));
+      expect((await almacen.obtenerSubpedido(sp.id))?.estado).toBe('entregado');
+    });
+
+    it('a favor del comprador espera el reembolso y luego queda reembolsado', async () => {
+      const { saga, almacen, sp, pedido } = await subpedidoEntregado();
+      await saga.alAbrirDisputa(disputaAbierta(sp.id));
+      await saga.alResolverDisputa(disputaResuelta(sp.id, 'a_favor_comprador'));
+      expect((await almacen.obtenerSubpedido(sp.id))?.estado).toBe('en_disputa');
+      await saga.alEmitirReembolso(
+        crearEvento(
+          'ReembolsoEmitido',
+          'svc-pagos',
+          {
+            reembolsoId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
+            pedidoId: pedido.id,
+            subpedidoId: sp.id,
+            monto: '10.00',
+            moneda: 'PEN',
+            motivo: 'disputa_a_favor_comprador',
+            emitidoEn: new Date().toISOString(),
+          },
+          'c',
+        ),
+      );
+      expect((await almacen.obtenerSubpedido(sp.id))?.estado).toBe('reembolsado');
+    });
+
+    it('un pedido con un subpedido en disputa no se puede cancelar', async () => {
+      const { saga, sp } = await subpedidoEntregado();
+      await saga.alAbrirDisputa(disputaAbierta(sp.id));
+      await expect(saga.cancelarPorComprador(COMPRADOR, sp.pedidoId)).rejects.toThrow(
+        ConflictoError,
+      );
+    });
+
+    it('si el subpedido no existe, falla para reintentar', async () => {
+      const { saga } = crearEntorno();
+      await expect(
+        saga.alAbrirDisputa(disputaAbierta('99999999-9999-4999-8999-999999999999')),
+      ).rejects.toThrow('no encontrado');
+    });
+  });
+
   it('no permite cancelar un pedido despachado', async () => {
     const { saga, pedido } = await pedidoCreado();
     await saga.alConfirmarPago(pagoConfirmado(pedido.id));

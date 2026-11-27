@@ -48,4 +48,9 @@ export function subtotalDe(items: Item[]): number {
 }
 
 // Estados que impiden cancelar: el vendedor ya entregó el paquete al courier
-export const ESTADOS_DESPACHADOS: EstadoPedido[] = ['enviado', 'entregado', 'reembolsado'];
+export const ESTADOS_DESPACHADOS: EstadoPedido[] = [
+  'enviado',
+  'entregado',
+  'en_disputa',
+  'reembolsado',
+];

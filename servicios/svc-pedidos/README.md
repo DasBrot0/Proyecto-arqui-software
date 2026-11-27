@@ -50,7 +50,7 @@ Consume (consumidores idempotentes: `eventId` en `evento_procesado` en la misma 
 | Cola | Eventos |
 | --- | --- |
 | `pedidos.pago` | `PagoConfirmado.v1`, `PagoRechazado.v1` |
-| `pedidos.eventos` | `EntregaConfirmada.v1`, `ReembolsoEmitido.v1` |
+| `pedidos.eventos` | `EntregaConfirmada.v1`, `ReembolsoEmitido.v1`, `DisputaAbierta.v1` (subpedido `entregado` → `en_disputa`), `DisputaResuelta.v1` (a favor del vendedor vuelve a `entregado`; si no, espera `ReembolsoEmitido` → `reembolsado`) |
 
 Cada cola es durable y tiene su `<cola>.dlq`. Los eventos se validan contra `contratos/eventos` (Ajv); un error se reintenta con espera creciente (5 intentos) y luego va a la DLQ.
 
@@ -77,4 +77,4 @@ npm install                          # desde la raíz
 npm run dev -w @qhatu/svc-pedidos    # con las variables de .env.example exportadas
 ```
 
-Pruebas: `npm test -w @qhatu/svc-pedidos` (unitarias y de API con adaptadores en memoria; la de PostgreSQL se salta si no hay base). Imagen: `docker build -t svc-pedidos servicios/svc-pedidos`.
+Pruebas: `npm test -w @qhatu/svc-pedidos` (unitarias y de API con adaptadores en memoria; la de PostgreSQL se salta si no hay base). Imagen (contexto en la raíz del monorepo): `docker build -f servicios/svc-pedidos/Dockerfile -t qhatu/svc-pedidos .`.

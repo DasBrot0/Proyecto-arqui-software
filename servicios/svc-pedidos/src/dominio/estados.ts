@@ -9,6 +9,7 @@ export type EstadoPedido =
   | 'en_preparacion'
   | 'enviado'
   | 'entregado'
+  | 'en_disputa'
   | 'cancelado'
   | 'reembolsado';
 
@@ -60,6 +61,15 @@ export const TRANSICIONES_POR_DEFECTO: Transicion[] = [
   {
     entidad: 'subpedido',
     origen: 'entregado',
+    destino: 'reembolsado',
+    evento: 'ReembolsoEmitido',
+  },
+  // Disputas (migraciones/002_disputas.sql)
+  { entidad: 'subpedido', origen: 'entregado', destino: 'en_disputa', evento: 'DisputaAbierta' },
+  { entidad: 'subpedido', origen: 'en_disputa', destino: 'entregado', evento: 'DisputaResuelta' },
+  {
+    entidad: 'subpedido',
+    origen: 'en_disputa',
     destino: 'reembolsado',
     evento: 'ReembolsoEmitido',
   },
