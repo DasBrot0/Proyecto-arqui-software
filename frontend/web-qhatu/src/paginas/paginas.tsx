@@ -1,0 +1,134 @@
+import { useState, type FormEvent } from 'react';
+import {
+  CajaBusqueda,
+  formatearPrecio,
+  Mensaje,
+  TarjetaProducto,
+} from '../componentes/componentes';
+import { useConsulta } from '../hooks/useConsulta';
+import { api, ErrorApi } from '../servicios/api';
+
+// Búsqueda (RF-CAT-04): si la búsqueda está en modo degradado (503), se avisa sin romper la página.
+export function PaginaBusqueda({ alAbrir }: { alAbrir: (id: string) => void }) {
+  const [texto, setTexto] = useState('');
+  const { datos, error, cargando } = useConsulta(() => api.buscar(texto), [texto]);
+  const degradada = error && error.includes('no disponible');
+  return (
+    <section>
+      <CajaBusqueda alBuscar={setTexto} />
+      {degradada ? (
+        <p className="mensaje">La búsqueda no está disponible ahora; intenta en unos minutos.</p>
+      ) : (
+        <Mensaje error={error} cargando={cargando} />
+      )}
+      {datos && <p>{datos.total} resultados</p>}
+      <div className="grilla">
+        {datos?.items.map((p) => (
+          <TarjetaProducto key={p.productoId} producto={p} alAbrir={alAbrir} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// Ficha de producto (RF-CAT-07), servida por svc-catalogo con Cache-Aside.
+export function PaginaFicha({
+  productoId,
+  alVolver,
+}: {
+  productoId: string;
+  alVolver: () => void;
+}) {
+  const { datos, error, cargando } = useConsulta(() => api.ficha(productoId), [productoId]);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const agregar = async () => {
+    try {
+      await api.ponerEnCarrito(productoId, 1);
+      setAviso('Agregado al carrito');
+    } catch (e) {
+      setAviso((e as Error).message);
+    }
+  };
+  return (
+    <section>
+      <button onClick={alVolver}>← Volver</button>
+      <Mensaje error={error} cargando={cargando} />
+      {datos && (
+        <article className="ficha">
+          <h2>{datos.titulo}</h2>
+          <p className="precio">{formatearPrecio(datos.precio)}</p>
+          {/* La descripción ya llega sanitizada por svc-catalogo (ADR-TAC-CAT-06) */}
+          <div dangerouslySetInnerHTML={{ __html: datos.descripcion }} />
+          <button disabled={datos.estado !== 'disponible'} onClick={agregar}>
+            {datos.estado === 'disponible' ? 'Agregar al carrito' : 'Agotado'}
+          </button>
+          {aviso && <p className="mensaje">{aviso}</p>}
+        </article>
+      )}
+    </section>
+  );
+}
+
+// Carrito y checkout (RF-PED-01 a RF-PED-05). El precio se recalcula en el servidor.
+export function PaginaCarrito() {
+  const { datos, error, cargando, recargar } = useConsulta(() => api.carrito(), []);
+  const [resultado, setResultado] = useState<string | null>(null);
+  const [clave] = useState(() => crypto.randomUUID());
+
+  const pagar = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    try {
+      const r = await api.checkout(
+        {
+          direccionEntrega: {
+            distrito: String(form.get('distrito')),
+            direccion: String(form.get('direccion')),
+          },
+          contacto: { correo: String(form.get('correo')) },
+        },
+        clave,
+      );
+      setResultado(`Pedido ${r.pedido.pedidoId} en estado ${r.pedido.estado}`);
+      recargar();
+    } catch (err) {
+      setResultado(
+        err instanceof ErrorApi && err.estado === 409
+          ? `El precio o el stock cambió: ${err.message}`
+          : (err as Error).message,
+      );
+    }
+  };
+
+  return (
+    <section>
+      <h2>Carrito</h2>
+      <Mensaje error={error} cargando={cargando} />
+      {datos?.grupos.map((g) => (
+        <div key={g.vendedorId} className="grupo">
+          <h3>Vendedor {g.vendedorId.slice(0, 8)}</h3>
+          <ul>
+            {g.items.map((i) => (
+              <li key={i.productoId}>
+                {i.titulo ?? i.productoId} × {i.cantidad}
+                {i.precio && ` — ${formatearPrecio(i.precio)}`}{' '}
+                <button onClick={() => api.quitarDelCarrito(i.productoId).then(recargar)}>
+                  Quitar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {datos && datos.items.length > 0 && (
+        <form className="checkout" onSubmit={pagar}>
+          <input name="distrito" placeholder="Distrito" required defaultValue="Miraflores" />
+          <input name="direccion" placeholder="Dirección" required />
+          <input name="correo" type="email" placeholder="Correo" required />
+          <button type="submit">Pagar con pago protegido</button>
+        </form>
+      )}
+      {resultado && <p className="mensaje">{resultado}</p>}
+    </section>
+  );
+}
