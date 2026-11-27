@@ -2,6 +2,8 @@
 
 export const TAMANO_PAGINA = 24;
 export const MINIMO_SUGERENCIA = 3;
+// Productos similares: máximo 10 por consulta (ADR-CAT-10)
+export const MAXIMO_SIMILARES = 10;
 
 export interface DocumentoProducto {
   productoId: string;
@@ -13,9 +15,16 @@ export interface DocumentoProducto {
   estado: 'disponible' | 'agotado' | 'no_disponible';
   unidadesVendidas: number;
   version: number;
+  // Embedding del producto (ADR-CAT-10): ausente si el generador falló al indexar. Nunca se
+  // devuelve en las respuestas de la API.
+  embedding?: number[];
 }
 
 export type CriterioOrden = 'relevancia' | 'precio_asc' | 'precio_desc' | 'mas_vendidos';
+
+// `texto`: solo palabras (BM25), comportamiento original. `hibrido`: texto + k-NN sobre el
+// embedding del texto buscado, con los mismos filtros (ADR-CAT-10).
+export type ModoBusqueda = 'texto' | 'hibrido';
 
 export interface ConsultaBusqueda {
   texto: string;
@@ -24,6 +33,10 @@ export interface ConsultaBusqueda {
   precioMax?: number;
   orden: CriterioOrden;
   pagina: number;
+  modo: ModoBusqueda;
+  soloConStock: boolean;
+  limite: number; // resultados por página (máximo y valor por defecto: 24)
+  vector?: number[]; // embedding del texto (solo modo híbrido y si el generador respondió)
 }
 
 export interface ResultadoBusqueda {
@@ -34,6 +47,7 @@ export interface ResultadoBusqueda {
 }
 
 export class SolicitudInvalidaError extends Error {}
+export class NoEncontradoError extends Error {}
 // El índice no responde: la búsqueda pasa a modo degradado (503) sin afectar al resto (ESC-CAT-01)
 export class BusquedaDegradadaError extends Error {}
 
@@ -70,6 +84,10 @@ export function interpretarConsulta(parametros: Record<string, unknown>): Consul
     throw new SolicitudInvalidaError('precioMin no puede ser mayor que precioMax');
   }
   const pagina = Math.max(1, Math.floor(numero(parametros.pagina, 'pagina') ?? 1));
+  const modo = (parametros.modo ?? 'texto') as ModoBusqueda;
+  if (modo !== 'texto' && modo !== 'hibrido') {
+    throw new SolicitudInvalidaError('modo debe ser texto o hibrido');
+  }
   return {
     texto,
     categoriaId: typeof parametros.categoria === 'string' ? parametros.categoria : undefined,
@@ -77,5 +95,23 @@ export function interpretarConsulta(parametros: Record<string, unknown>): Consul
     precioMax,
     orden,
     pagina,
+    modo,
+    soloConStock: parametros.soloConStock === 'true' || parametros.soloConStock === true,
+    limite: interpretarLimite(parametros.limite, TAMANO_PAGINA),
   };
+}
+
+// Entero entre 1 y `maximo`; sin valor, `maximo`.
+export function interpretarLimite(valor: unknown, maximo: number): number {
+  const n = numero(valor, 'limite');
+  if (n === undefined) return maximo;
+  if (!Number.isInteger(n) || n < 1 || n > maximo) {
+    throw new SolicitudInvalidaError(`limite debe ser un entero entre 1 y ${maximo}`);
+  }
+  return n;
+}
+
+// Las respuestas de la API nunca incluyen el vector (1024 números por producto)
+export function sinEmbedding({ embedding: _e, ...documento }: DocumentoProducto) {
+  return documento;
 }

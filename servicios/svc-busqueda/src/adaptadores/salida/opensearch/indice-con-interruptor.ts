@@ -23,6 +23,7 @@ const modoDegradado = new Gauge({
 export class IndiceConInterruptor implements IndiceProductos {
   private readonly consultas: CircuitBreaker<[ConsultaBusqueda], ResultadoBusqueda>;
   private readonly sugerencias: CircuitBreaker<[string, number], string[]>;
+  private readonly vecinos: CircuitBreaker<[string, number], DocumentoProducto[] | null>;
 
   constructor(
     private readonly indice: IndiceProductos,
@@ -40,6 +41,8 @@ export class IndiceConInterruptor implements IndiceProductos {
       ...config,
       timeout: 150,
     });
+    // Similares de la ficha (ESC-CAT-15): mismo interruptor que la búsqueda, 800 ms
+    this.vecinos = new CircuitBreaker((id: string, l: number) => indice.similares(id, l), config);
     this.consultas.on('open', () => {
       modoDegradado.set(1);
       log('warn', 'BusquedaModoDegradado: interruptor abierto hacia OpenSearch');
@@ -68,6 +71,14 @@ export class IndiceConInterruptor implements IndiceProductos {
       return await this.sugerencias.fire(prefijo, limite);
     } catch {
       return [];
+    }
+  }
+
+  async similares(productoId: string, limite: number): Promise<DocumentoProducto[] | null> {
+    try {
+      return await this.vecinos.fire(productoId, limite);
+    } catch (err) {
+      throw new BusquedaDegradadaError(`Similares no disponibles: ${(err as Error).message}`);
     }
   }
 

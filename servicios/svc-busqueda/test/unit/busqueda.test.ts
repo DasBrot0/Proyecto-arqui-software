@@ -126,6 +126,7 @@ describe('IndiceConInterruptor (modo degradado)', () => {
       indexar: vi.fn().mockResolvedValue(true),
       eliminar: vi.fn().mockResolvedValue(true),
       reconstruir: vi.fn().mockResolvedValue(0),
+      similares: vi.fn().mockRejectedValue(new Error('caído')),
     };
     const indice = new IndiceConInterruptor(roto, { volumenMinimo: 2, esperaReintentoMs: 60_000 });
     const consulta = interpretarConsulta({});
@@ -138,6 +139,7 @@ describe('IndiceConInterruptor (modo degradado)', () => {
     expect(await indice.indexar({} as DocumentoProducto)).toBe(true);
     expect(await indice.eliminar(ID1, 1)).toBe(true);
     expect(await indice.reconstruir((async function* () {})())).toBe(0);
+    await expect(indice.similares(ID1, 5)).rejects.toThrow(BusquedaDegradadaError);
   });
 
   it('deja pasar las consultas cuando el índice responde', async () => {
@@ -170,7 +172,13 @@ describe('IndiceOpenSearch (cliente simulado)', () => {
         throw Object.assign(new Error('no existe'), { meta: { statusCode: 404 } });
       }),
       bulk: vi.fn(async () => ({ body: { errors: false } })),
+      get: vi.fn(async () => ({
+        body: { _source: { productoId: ID1, titulo: 'Chompa', descripcion: 'alpaca' } as never },
+      })),
       indices: {
+        getMapping: vi.fn(async () => ({
+          body: { 'productos-1': { mappings: { properties: {} } } },
+        })),
         exists: vi.fn(async () => ({ body: false })),
         create: vi.fn(async () => ({})),
         getAlias: vi.fn(async () => ({ body: { 'productos-1': {} } })),

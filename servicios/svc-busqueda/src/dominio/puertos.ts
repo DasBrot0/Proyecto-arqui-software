@@ -10,6 +10,15 @@ export interface IndiceProductos {
   eliminar(productoId: string, version: number): Promise<boolean>;
   // Crea un índice nuevo con todos los documentos y cambia el alias al terminar
   reconstruir(documentos: AsyncIterable<DocumentoProducto[]>): Promise<number>;
+  // k-NN con el embedding del producto (o more_like_this si no tiene); excluye el propio producto
+  // y los no disponibles. null si el producto no está en el índice.
+  similares(productoId: string, limite: number): Promise<DocumentoProducto[] | null>;
+}
+
+// Puerto hacia el modelo de embeddings (ADR-CAT-10): Amazon Bedrock (Titan Text Embeddings v2) o
+// simulado determinista (GENERADOR_EMBEDDINGS=simulado|bedrock). Vectores de 1024 dimensiones.
+export interface GeneradorEmbeddings {
+  generar(texto: string, signal?: AbortSignal): Promise<number[]>;
 }
 
 export interface DocumentoCatalogo extends Omit<DocumentoProducto, 'precio'> {

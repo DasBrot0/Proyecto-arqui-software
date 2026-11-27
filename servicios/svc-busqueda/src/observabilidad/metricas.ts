@@ -34,3 +34,12 @@ export const medirSolicitudes: RequestHandler = (req, res, next) => {
   });
   next();
 };
+
+// Llamadas al generador de embeddings por uso (indexacion | consulta) y resultado
+// (ok | error | sin_generador). Un aumento de `error` indica que se indexa sin vector (ESC-CAT-14).
+export const embeddings = new Counter({
+  name: 'busqueda_embeddings_total',
+  help: 'Llamadas al generador de embeddings por uso y resultado',
+  labelNames: ['uso', 'resultado'] as const,
+  registers: [registro],
+});
