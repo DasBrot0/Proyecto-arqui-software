@@ -16,6 +16,7 @@ Microservicios Node.js 22 + TypeScript + Express en AWS ECS Fargate; RabbitMQ (A
 | Back-office              | Back-office              | React + TypeScript (Vite)                 | —                                       | `frontend/backoffice/`                             |
 | Servicio de pedidos      | `svc-pedidos`          | Node.js + TypeScript + Express            | PostgreSQL (`pedidos`), Redis          | `servicios/svc-pedidos/`                           |
 | Worker de notificaciones | `svc-notificaciones`   | Node.js + TypeScript                      | PostgreSQL (`pedidos`)                 | `servicios/svc-notificaciones/`                    |
+| Ambassador de notificaciones | `notificaciones-ambassador` (sidecar) | Node.js + TypeScript + Express | — | `servicios/notificaciones-ambassador/` |
 | Servicio de vendedores   | `svc-vendedores`       | Node.js + TypeScript + Express            | PostgreSQL (`vendedores`), Redis, S3   | `servicios/svc-vendedores/`                        |
 | Servicio de catálogo    | `svc-catalogo`         | Node.js + TypeScript + Express            | PostgreSQL (`catalogo`), S3            | `servicios/svc-catalogo/`                          |
 | Worker de cargas masivas | `svc-catalogo-worker`  | misma imagen que `svc-catalogo`         | PostgreSQL (`catalogo`), S3            | `servicios/svc-catalogo/` (`src/worker.ts`)      |
@@ -51,6 +52,14 @@ Requiere Node.js 22 (`nvm use` lee `.nvmrc`) y Docker.
 docker compose up -d     # PostgreSQL (bases pedidos, vendedores, catalogo, logistica y pagos), Redis, RabbitMQ y OpenSearch
 npm install              # instala los workspaces
 ```
+
+Flujo completo de compra protegida (todos los servicios, perfil `app`):
+
+```bash
+docker compose --profile app up -d --build
+```
+
+Puertos de los servicios: catálogo 3000, pedidos 3002, logística 3004, pagos 3005, vendedores 3006, búsqueda 3007 (el Ambassador escucha en 9100 dentro de la red de `svc-notificaciones`). El importador de couriers se ejecuta con `docker compose --profile importador run --rm logistica-importador`. El perfil `observabilidad` (Prometheus, Alertmanager, Grafana) sigue igual.
 
 Puertos: PostgreSQL 5432, Redis 6379, RabbitMQ 5672 (consola en http://localhost:15672, usuario y clave `qhatu`), OpenSearch 9200.
 

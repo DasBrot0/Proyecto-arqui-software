@@ -58,6 +58,7 @@ jobs:
         workspace:
           - '@qhatu/svc-pedidos'
           - '@qhatu/svc-notificaciones'
+          - '@qhatu/notificaciones-ambassador'
           - '@qhatu/svc-vendedores'
           - '@qhatu/svc-catalogo'
           - '@qhatu/svc-busqueda'
