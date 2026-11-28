@@ -5,16 +5,28 @@ name: qhatu
 x-entorno-comun: &entorno-comun
   PORT: '3000'
   RABBITMQ_URL: amqp://qhatu:qhatu@rabbitmq:5672
-  CONTRATOS_DIR: /app/contratos/eventos # JSON Schema de los eventos (validación con Ajv)
-
-x-volumenes-contratos: &volumenes-contratos
-  - ./contratos:/app/contratos:ro
+  CONTRATOS_DIR: /app/contratos/eventos # JSON Schema de los eventos (copiados en la imagen)
 
 x-depende-infra: &depende-infra
   postgres:
     condition: service_healthy
   rabbitmq:
     condition: service_healthy
+
+# Seguridad en contenedores (10.2): misma postura que las tareas de Fargate. Sistema de archivos
+# de solo lectura con /tmp efímero, sin capacidades de Linux y sin escalar privilegios.
+x-seguridad: &seguridad
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+# Las imágenes se construyen desde la raíz (npm ci con el package-lock.json del monorepo)
+x-contexto: &contexto
+  context: .
 
 services:
   postgres:
@@ -49,7 +61,8 @@ services:
       - '5672:5672' # AMQP
       - '15672:15672' # Consola de administración
     healthcheck:
-      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      # check_port_connectivity: el listener AMQP ya acepta conexiones (ping responde antes)
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'check_port_connectivity']
       interval: 10s
       timeout: 5s
       retries: 10
@@ -69,50 +82,62 @@ services:
       - '9200:9200'
 
   # --- Aplicación completa (flujo de compra protegida): docker compose --profile app up -d --build ---
-  # Cada servicio escucha en 3000 dentro de su contenedor; los contratos se montan en /app/contratos.
+  # Cada servicio escucha en 3000 dentro de su contenedor (salvo el ambassador, 9100, y
+  # catalogo-mcp, 9200, que no se publica: el 9200 del host es OpenSearch).
 
   svc-catalogo:
     profiles: [observabilidad, app]
-    build: ./servicios/svc-catalogo
+    build:
+      <<: *contexto
+      dockerfile: servicios/svc-catalogo/Dockerfile
+    <<: *seguridad
     environment:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/catalogo
       REDIS_URL: redis://redis:6379
       CARGAS_DIRECTORIO: /tmp/qhatu-cargas
       PORCENTAJE_FALLAS: ${PORCENTAJE_FALLAS:-0} # simula fallas de la base para probar alertas
-    volumes: *volumenes-contratos
     depends_on: *depende-infra
     ports:
       - '3000:3000'
 
-  # Worker de cargas masivas (pipe-and-filter): misma imagen, otro comando
+  # Worker de cargas masivas (pipe-and-filter): misma imagen, otro comando. Sin HTTP: el HEALTHCHECK
+  # de la imagen revisa el latido que el worker escribe en /tmp en cada ciclo.
   svc-catalogo-worker:
     profiles: [app]
-    build: ./servicios/svc-catalogo
+    build:
+      <<: *contexto
+      dockerfile: servicios/svc-catalogo/Dockerfile
+    <<: *seguridad
     command: ['node', 'dist/worker.js']
     environment:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/catalogo
       REDIS_URL: redis://redis:6379
       CARGAS_DIRECTORIO: /tmp/qhatu-cargas
-    volumes: *volumenes-contratos
     depends_on: *depende-infra
 
   svc-busqueda:
     profiles: [app]
-    build: ./servicios/svc-busqueda
+    build:
+      <<: *contexto
+      dockerfile: servicios/svc-busqueda/Dockerfile
+    <<: *seguridad
     environment:
       <<: *entorno-comun
       OPENSEARCH_URL: http://opensearch:9200
       CATALOGO_URL: http://svc-catalogo:3000
-    volumes: *volumenes-contratos
+      GENERADOR_EMBEDDINGS: simulado # bedrock en AWS (Titan Text Embeddings v2)
     depends_on: *depende-infra
     ports:
       - '3007:3000'
 
   svc-pedidos:
     profiles: [app]
-    build: ./servicios/svc-pedidos
+    build:
+      <<: *contexto
+      dockerfile: servicios/svc-pedidos/Dockerfile
+    <<: *seguridad
     environment:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/pedidos
@@ -122,7 +147,6 @@ services:
       PAGOS_URL: http://svc-pagos:3000
       DISTRITO_ORIGEN: Lima
       TARIFA_RESPALDO_POR_DEFECTO: '15.00'
-    volumes: *volumenes-contratos
     depends_on: *depende-infra
     ports:
       - '3002:3000'
@@ -130,18 +154,23 @@ services:
   # Worker de notificaciones + su sidecar Ambassador (misma red: el worker llama a localhost:9100)
   svc-notificaciones:
     profiles: [app]
-    build: ./servicios/svc-notificaciones
+    build:
+      <<: *contexto
+      dockerfile: servicios/svc-notificaciones/Dockerfile
+    <<: *seguridad
     environment:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/pedidos
       PEDIDOS_URL: http://svc-pedidos:3000
       AMBASSADOR_URL: http://localhost:9100
-    volumes: *volumenes-contratos
     depends_on: *depende-infra
 
   notificaciones-ambassador:
     profiles: [app]
-    build: ./servicios/notificaciones-ambassador
+    build:
+      <<: *contexto
+      dockerfile: servicios/notificaciones-ambassador/Dockerfile
+    <<: *seguridad
     network_mode: 'service:svc-notificaciones'
     environment:
       PORT: '9100'
@@ -151,49 +180,61 @@ services:
 
   svc-vendedores:
     profiles: [app]
-    build: ./servicios/svc-vendedores
+    build:
+      <<: *contexto
+      dockerfile: servicios/svc-vendedores/Dockerfile
+    <<: *seguridad
     environment:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/vendedores
       REDIS_URL: redis://redis:6379
       CLAVE_MAESTRA_DOCUMENTOS: solo-desarrollo-cambiar-esta-clave # en AWS: Secrets Manager
       DIAS_PERIODO_RECLAMO: '7'
-    volumes: *volumenes-contratos
     depends_on: *depende-infra
     ports:
       - '3006:3000'
 
   svc-logistica:
     profiles: [app]
-    build: ./servicios/svc-logistica
+    build:
+      <<: *contexto
+      dockerfile: servicios/svc-logistica/Dockerfile
+    <<: *seguridad
     environment:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/logistica
       CLAVE_MAESTRA_DATOS: solo-desarrollo-cambiar-esta-clave # en AWS: Secrets Manager
       SECRETOS_WEBHOOK_COURIERS: courier-rapido=desarrollo-rapido,courier-andino=desarrollo-andino
-    volumes: *volumenes-contratos
     depends_on: *depende-infra
     ports:
       - '3004:3000'
 
-  # Importador de archivos de couriers (pipe-and-filter); en AWS es una tarea programada
+  # Importador de archivos de couriers (pipe-and-filter); en AWS es una tarea programada.
+  # Proceso de una sola ejecución sin HTTP: sin verificación de salud.
   logistica-importador:
     profiles: [importador]
-    build: ./servicios/svc-logistica
+    build:
+      <<: *contexto
+      dockerfile: servicios/svc-logistica/Dockerfile
+    <<: *seguridad
     command: ['node', 'dist/importador.js']
     environment:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/logistica
       CLAVE_MAESTRA_DATOS: solo-desarrollo-cambiar-esta-clave
       IMPORTADOR_DIRECTORIO: /archivos-couriers
+    healthcheck:
+      disable: true
     volumes:
-      - ./contratos:/app/contratos:ro
       - ./infra/local/archivos-couriers:/archivos-couriers
     depends_on: *depende-infra
 
   svc-pagos:
     profiles: [app]
-    build: ./servicios/svc-pagos
+    build:
+      <<: *contexto
+      dockerfile: servicios/svc-pagos/Dockerfile
+    <<: *seguridad
     environment:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/pagos
@@ -202,10 +243,69 @@ services:
       PASARELA_SIMULADA_RESULTADO: aprobado
       PASARELA_SIMULADA_WEBHOOK_URL: http://localhost:3000/v1/webhooks/pasarela
       DIAS_PERIODO_RECLAMO: '7'
-    volumes: *volumenes-contratos
     depends_on: *depende-infra
     ports:
       - '3005:3000'
+
+  # --- Ampliación (temas individuales 2) ---
+
+  # Servidor MCP del catálogo (4 herramientas de solo lectura). Solo red interna: no se publica.
+  catalogo-mcp:
+    profiles: [app]
+    build:
+      <<: *contexto
+      dockerfile: servicios/catalogo-mcp/Dockerfile
+    <<: *seguridad
+    environment:
+      PORT: '9200'
+      BUSQUEDA_URL: http://svc-busqueda:3000
+      CATALOGO_URL: http://svc-catalogo:3000
+    depends_on:
+      - svc-busqueda
+      - svc-catalogo
+
+  # Asistente de compra (agente + cliente MCP). En AWS: MODELO_LENGUAJE=bedrock.
+  svc-asistente:
+    profiles: [app]
+    build:
+      <<: *contexto
+      dockerfile: servicios/svc-asistente/Dockerfile
+    <<: *seguridad
+    environment:
+      PORT: '3000'
+      MODELO_LENGUAJE: simulado
+      BEDROCK_MODELO_ID: anthropic.claude-opus-5-5 # solo con MODELO_LENGUAJE=bedrock
+      ASISTENTE_HABILITADO: ${ASISTENTE_HABILITADO:-true}
+      CATALOGO_MCP_URL: http://catalogo-mcp:9200/mcp
+      CATALOGO_URL: http://svc-catalogo:3000
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      - catalogo-mcp
+      - redis
+    ports:
+      - '3008:3000'
+
+  # Avisos en vivo. En local el canal es un servidor ws (3010) en lugar de la WebSocket API:
+  # ws://localhost:3010/?usuarioId=<uuid>
+  svc-tiempo-real:
+    profiles: [app]
+    build:
+      <<: *contexto
+      dockerfile: servicios/svc-tiempo-real/Dockerfile
+    <<: *seguridad
+    environment:
+      <<: *entorno-comun
+      CANAL_TIEMPO_REAL: local
+      PUERTO_WS_LOCAL: '3010'
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    ports:
+      - '3009:3000'
+      - '3010:3010'
 
   # --- Observabilidad (demo): docker compose --profile observabilidad up -d --build ---
   # Ver infra/observabilidad/README.md
