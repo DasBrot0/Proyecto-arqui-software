@@ -18,7 +18,7 @@ import {
 } from './puertos';
 
 export const PRODUCTOR = 'svc-vendedores';
-export const TTL_PERFIL_SEGUNDOS = 60;
+export const TTL_PERFIL_SEGUNDOS = 30;
 export const clavePerfil = (vendedorId: string) => `vendedor:perfil:${vendedorId}`;
 export const ESPERA_BASE_MS = 30_000;
 export const ESPERA_MAXIMA_MS = 15 * 60_000; // tope de 15 min (ESC-VEN-01, ADR-TAC-VEN-01)
@@ -176,7 +176,8 @@ export class ServicioVendedores {
     return { ...vistaPublica(v), motivo: v.motivo, tipoDocumento: v.tipoDocumento };
   }
 
-  // Perfil público con cache-aside: primero Redis; si no está, la base y se guarda con TTL de 60 s
+  // Perfil público con cache-aside: primero Redis; si no está, la base y se guarda con TTL de 30 s
+  // (ADR-TAC-VEN-03)
   async perfil(vendedorId: string) {
     const enCache = await this.cache.obtener<Awaited<ReturnType<ServicioVendedores['leerPerfil']>>>(
       clavePerfil(vendedorId),

@@ -276,6 +276,7 @@ describe('Disputas coreografiadas', () => {
     expect(e.almacen.eventos[1].datos).toMatchObject({
       resolucion: 'parcial',
       montoReembolso: '25.50',
+      compradorId: comprador, // opcional: svc-tiempo-real avisa también al comprador
     });
     await expect(
       e.disputas.resolver(analista, disputa.id, { resolucion: 'a_favor_vendedor' }),

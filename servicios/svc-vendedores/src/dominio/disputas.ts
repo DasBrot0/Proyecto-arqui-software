@@ -122,7 +122,9 @@ export class ServicioDisputas {
           {
             disputaId: disputa.id,
             subpedidoId: disputa.subpedidoId,
+            pedidoId: disputa.pedidoId,
             vendedorId: disputa.vendedorId,
+            compradorId: disputa.compradorId,
             resolucion,
             ...(montoReembolso ? { montoReembolso } : {}),
           },

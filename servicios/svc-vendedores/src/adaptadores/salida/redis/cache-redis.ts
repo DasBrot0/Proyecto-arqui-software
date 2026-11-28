@@ -64,7 +64,7 @@ export class CacheRedis implements CachePerfiles {
     }
   }
 
-  // Si la invalidación falla, el TTL corto (60 s) acota el dato viejo.
+  // Si la invalidación falla, el TTL corto (30 s, ADR-TAC-VEN-03) acota el dato viejo.
   async invalidar(...claves: string[]): Promise<void> {
     if (claves.length === 0) return;
     try {

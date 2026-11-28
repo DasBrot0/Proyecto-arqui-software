@@ -10,7 +10,7 @@ Verificación de identidad (RENIEC/SUNAT), reseñas y reputación, y disputas, c
 
 - **Choreography** (patrón cloud del módulo): no hay orquestador. Las disputas avanzan por eventos: `EntregaConfirmada` (Logística) habilita la reseña y la disputa; abrir una disputa publica `DisputaAbierta` (Pagos suspende la liberación del subpedido); resolverla publica `DisputaResuelta` (Pagos libera o reembolsa y luego publica `ReembolsoEmitido`). Cada servicio reacciona por su cuenta.
 - **Publicar-suscribir** con outbox (el evento se guarda en la misma transacción que la disputa o la suspensión, ADR-TAC-VEN-07) y consumidor idempotente (tabla `evento_procesado`, ADR-TAC-VEN-08).
-- **Cache-aside del perfil** (ADR-TAC-VEN-03): `GET /v1/vendedores/:id` lee primero `vendedor:perfil:{vendedorId}` en Redis (TTL 60 s, timeout 50 ms, si Redis falla se lee la base); la clave se invalida al registrar una reseña, al suspender y al revisar un registro observado (`adaptadores/salida/redis/cache-redis.ts`, puerto `CachePerfiles`).
+- **Cache-aside del perfil** (ADR-TAC-VEN-03): `GET /v1/vendedores/:id` lee primero `vendedor:perfil:{vendedorId}` en Redis (TTL 30 s, timeout 50 ms, si Redis falla se lee la base); la clave se invalida al registrar una reseña, al suspender y al revisar un registro observado (`adaptadores/salida/redis/cache-redis.ts`, puerto `CachePerfiles`).
 - **Capas con inversión de dependencias** (≈ hexagonal): `api` → `dominio` (casos de uso y puertos `ProveedorIdentidad`, `CifradorDocumentos`, `UnidadDeTrabajo`) ← `adaptadores`.
 
 ## Endpoints (`/v1`)
@@ -67,4 +67,4 @@ export CLAVE_MAESTRA_DOCUMENTOS=solo-desarrollo-cambiar-esta-clave
 npm run dev -w @qhatu/svc-vendedores
 ```
 
-Pruebas: `npm test -w @qhatu/svc-vendedores` (unitarias y de API con adaptadores en memoria; las de PostgreSQL se saltan si la base no responde). Imagen: `docker build -t svc-vendedores servicios/svc-vendedores` (montar `contratos/eventos` y definir `CONTRATOS_DIR`).
+Pruebas: `npm test -w @qhatu/svc-vendedores` (unitarias y de API con adaptadores en memoria; las de PostgreSQL se saltan si la base no responde). Imagen (contexto en la raíz del monorepo): `docker build -f servicios/svc-vendedores/Dockerfile -t qhatu/svc-vendedores .`.
