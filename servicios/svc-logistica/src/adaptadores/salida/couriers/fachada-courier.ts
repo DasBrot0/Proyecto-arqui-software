@@ -11,11 +11,14 @@ export interface AdaptadorCourier {
   anularGuia(guia: string): Promise<void>;
 }
 
+// Valores de ADR-LOG-05 / DEC-31: 5 s por llamada; se abre con 50% de fallas en una ventana de
+// 60 s con al menos 5 llamadas; a los 60 s deja pasar una llamada de prueba.
 export interface OpcionesInterruptor {
   timeout: number; // 5 s por llamada (ADR-TAC-LOG-09)
   errorThresholdPercentage: number;
   resetTimeout: number;
   volumeThreshold: number;
+  rollingCountTimeout?: number;
 }
 
 const interruptorAbierto = new Gauge({
@@ -41,8 +44,9 @@ export class FachadaCourier implements Courier {
     private readonly opciones: OpcionesInterruptor = {
       timeout: 5000,
       errorThresholdPercentage: 50,
-      resetTimeout: 30_000,
-      volumeThreshold: 3,
+      resetTimeout: 60_000,
+      volumeThreshold: 5,
+      rollingCountTimeout: 60_000,
     },
   ) {}
 

@@ -10,7 +10,7 @@ Cotización de envíos con tarifas por distrito, asignación de courier, guías,
 
 - **Strangler Fig** (patrón cloud del módulo, en su forma evolutiva): la columna `modo_integracion` (`ARCHIVO` | `API`) de la tabla `courier` es la marca por courier. La fachada `FachadaCourier` (puerto `Courier`) enruta: los couriers en `API` usan su adaptador y envían estados por webhook; los que siguen en `ARCHIVO` numeran la guía en Qhatu y reportan estados por el importador. Migrar un courier es `PATCH /v1/couriers/:id {modoIntegracion: "API"}`: el importador deja de procesarlo, su webhook se activa y los consumidores siguen recibiendo el mismo `EntregaConfirmada`. Cuando ningún courier quede en `ARCHIVO`, el importador se retira.
 - **Pipe-and-Filter** en `logistica-importador`: `descargar` (puerto `FuenteArchivos`) → `parsear` (CSV) → `normalizar` (equivalencias al modelo común) → `persistir/publicar` (mismo caso de uso que el webhook). Ver `src/dominio/importacion.ts`.
-- **Interruptor de circuito por courier** (`opossum`, tiempo de espera de 5 s) y reasignación al siguiente courier más barato si uno no responde (ESC-LOG-01).
+- **Interruptor de circuito por courier** (`opossum`, DEC-31: tiempo de espera de 5 s; se abre con 50% de fallas en 60 s y al menos 5 llamadas; prueba a los 60 s) y reasignación al siguiente courier más barato si uno no responde (ESC-LOG-01).
 - **Publicar-suscribir** con outbox (`EntregaConfirmada` en la misma transacción que el estado) y consumidores idempotentes (`evento_procesado`).
 - **Capas con inversión de dependencias**: `api` → `dominio` (puertos `Courier`, `FuenteArchivos`, `CifradorCampos`, `UnidadDeTrabajo`) ← `adaptadores`.
 
@@ -63,4 +63,4 @@ export SECRETOS_WEBHOOK_COURIERS=courier-rapido=desarrollo-rapido
 npm run dev -w @qhatu/svc-logistica
 ```
 
-Pruebas: `npm test -w @qhatu/svc-logistica` (unitarias, filtros y tubería del importador, API con adaptadores en memoria; las de PostgreSQL se saltan si la base no responde). Imagen: `docker build -t svc-logistica servicios/svc-logistica`.
+Pruebas: `npm test -w @qhatu/svc-logistica` (unitarias, filtros y tubería del importador, API con adaptadores en memoria; las de PostgreSQL se saltan si la base no responde). Imagen (contexto en la raíz del monorepo): `docker build -f servicios/svc-logistica/Dockerfile -t qhatu/svc-logistica .`.
