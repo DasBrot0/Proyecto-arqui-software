@@ -60,6 +60,18 @@ export const PLANTILLAS: Record<string, DefinicionPlantilla> = {
     pedidoId: (d) => (d.pedidoId ? texto(d.pedidoId) : undefined),
     datos: (d) => ({ disputaId: texto(d.disputaId), subpedidoId: texto(d.subpedidoId) }),
   },
+  // Resultado de la disputa (Choreography, 8.2). El contacto se busca por pedido (campo opcional
+  // pedidoId del contrato); el vendedor recibe el aviso en vivo por svc-tiempo-real.
+  DisputaResuelta: {
+    plantilla: 'disputa_resuelta',
+    pedidoId: (d) => (d.pedidoId ? texto(d.pedidoId) : undefined),
+    datos: (d) => ({
+      disputaId: texto(d.disputaId),
+      subpedidoId: texto(d.subpedidoId),
+      resolucion: texto(d.resolucion),
+      montoReembolso: texto(d.montoReembolso),
+    }),
+  },
   ReembolsoEmitido: {
     plantilla: 'reembolso_emitido',
     pedidoId: (d) => texto(d.pedidoId),

@@ -39,4 +39,4 @@ curl -X POST localhost:9100/v1/mensajes -H 'content-type: application/json' \
   -d '{"canal":"correo","destinatario":"a@example.com","plantilla":"pago_confirmado","datos":{},"idempotencyKey":"demo-1"}'
 ```
 
-Pruebas: `npm test -w @qhatu/notificaciones-ambassador`. Imagen: `docker build -t notificaciones-ambassador servicios/notificaciones-ambassador`.
+Pruebas: `npm test -w @qhatu/notificaciones-ambassador`. Imagen (contexto en la raíz del monorepo): `docker build -f servicios/notificaciones-ambassador/Dockerfile -t qhatu/notificaciones-ambassador .`.

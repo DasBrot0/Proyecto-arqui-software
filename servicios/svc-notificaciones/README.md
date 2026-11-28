@@ -18,6 +18,7 @@ Consume de la cola durable `notificaciones.transaccional` (con `notificaciones.t
 | `PagoRechazado.v1` | `pago_rechazado` |
 | `EntregaConfirmada.v1` | `entrega_confirmada` |
 | `DisputaAbierta.v1` | `disputa_abierta` (solo si trae `pedidoId`) |
+| `DisputaResuelta.v1` | `disputa_resuelta` al comprador (solo si trae `pedidoId`); el vendedor recibe el aviso en vivo por `svc-tiempo-real` |
 | `ReembolsoEmitido.v1` | `reembolso_emitido` |
 
 ## Flujo
@@ -44,4 +45,4 @@ npm run dev -w @qhatu/notificaciones-ambassador       # el sidecar
 npm run dev -w @qhatu/svc-notificaciones              # el worker
 ```
 
-Pruebas: `npm test -w @qhatu/svc-notificaciones`. Imagen: `docker build -t svc-notificaciones servicios/svc-notificaciones`.
+Pruebas: `npm test -w @qhatu/svc-notificaciones`. Imagen (contexto en la raíz del monorepo): `docker build -f servicios/svc-notificaciones/Dockerfile -t qhatu/svc-notificaciones .`.

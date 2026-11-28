@@ -45,8 +45,55 @@ function entorno() {
 describe('plantillas', () => {
   it('notifica los eventos de la saga, incluidos DisputaAbierta y ReembolsoEmitido', () => {
     expect(EVENTOS_NOTIFICADOS).toEqual(
-      expect.arrayContaining(['PagoConfirmado', 'DisputaAbierta', 'ReembolsoEmitido']),
+      expect.arrayContaining([
+        'PagoConfirmado',
+        'DisputaAbierta',
+        'DisputaResuelta',
+        'ReembolsoEmitido',
+      ]),
     );
+  });
+
+  it('avisa el resultado de una disputa al comprador del pedido', async () => {
+    const { notificador, canal } = entorno();
+    const evento = crearEvento(
+      'DisputaResuelta',
+      'svc-vendedores',
+      {
+        disputaId: '22222222-2222-4222-8222-222222222222',
+        subpedidoId: '33333333-3333-4333-8333-333333333333',
+        pedidoId: PEDIDO,
+        vendedorId: '44444444-4444-4444-8444-444444444444',
+        resolucion: 'a_favor_comprador',
+      },
+      'c',
+    );
+    const r = await notificador.procesar(evento);
+    expect(r.enviados).toBe(2);
+    expect(canal.enviados.map((m) => m.plantilla)).toEqual([
+      'disputa_resuelta',
+      'disputa_resuelta',
+    ]);
+    expect(canal.enviados[0].datos).toMatchObject({ resolucion: 'a_favor_comprador' });
+  });
+
+  it('sin pedidoId (productores anteriores) no puede ubicar al comprador y no envía', async () => {
+    const { notificador, canal } = entorno();
+    const r = await notificador.procesar(
+      crearEvento(
+        'DisputaResuelta',
+        'svc-vendedores',
+        {
+          disputaId: '22222222-2222-4222-8222-222222222222',
+          subpedidoId: '33333333-3333-4333-8333-333333333333',
+          vendedorId: '44444444-4444-4444-8444-444444444444',
+          resolucion: 'a_favor_vendedor',
+        },
+        'c',
+      ),
+    );
+    expect(r.enviados).toBe(0);
+    expect(canal.enviados).toHaveLength(0);
   });
 
   it('arma un mensaje por canal con contacto y clave idempotente', () => {
