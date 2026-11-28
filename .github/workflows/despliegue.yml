@@ -1,0 +1,309 @@
+# Despliegue de Qhatu en AWS (10.4, vista de integración y despliegue continuo).
+#
+# Disparo manual (Actions > Despliegue > Run workflow) con el entorno como entrada.
+#   1. planificar: decide qué imágenes construir.
+#   2. construir (matriz, sin acceso a AWS): build de cada imagen (docker build -f
+#      servicios/<imagen>/Dockerfile con contexto en la raíz del monorepo) + escaneo con Trivy
+#      (falla con CRITICAL/HIGH que tengan parche). La imagen pasa como artefacto.
+#   3. desplegar (GitHub Environment = entorno; en produccion exige aprobación manual):
+#      asume el rol por OIDC (sin llaves estáticas), sube a ECR con etiqueta = hash del commit
+#      (etiquetas inmutables, escaneo al subir), registra la definición de tarea con la imagen
+#      POR DIGEST y despliega:
+#        - CodeDeploy blue/green en staging/produccion (servicios con ALB/NLB);
+#        - rolling de ECS en demo y en los workers sin balanceador;
+#        - las tareas programadas toman la nueva revisión en su próxima ejecución.
+#      Opcionalmente publica la PWA y el back-office en S3 + CloudFront.
+#
+# Qué desplegar y cómo lo lee de SSM Parameter Store (/qhatu/<entorno>/despliegue/*), que crea
+# Terraform. Configuración: docs/despliegue/cicd.md.
+
+name: Despliegue
+
+on:
+  workflow_dispatch:
+    inputs:
+      entorno:
+        description: Entorno de destino
+        required: true
+        type: choice
+        options: [demo, staging, produccion]
+      imagenes:
+        description: Imágenes a desplegar separadas por coma (vacío = todas)
+        required: false
+        type: string
+        default: ''
+      frontend:
+        description: Publicar también la PWA y el back-office
+        required: false
+        type: boolean
+        default: true
+      plataforma:
+        description: Plataforma de las imágenes (debe coincidir con despliegue.arquitectura)
+        required: false
+        type: choice
+        options: [linux/amd64, linux/arm64]
+        default: linux/amd64
+
+permissions:
+  contents: read
+
+concurrency:
+  group: despliegue-${{ inputs.entorno }}
+  cancel-in-progress: false
+
+env:
+  TODAS_LAS_IMAGENES: >-
+    svc-pedidos,svc-notificaciones,notificaciones-ambassador,svc-vendedores,svc-catalogo,
+    svc-busqueda,svc-logistica,svc-pagos,svc-asistente,catalogo-mcp,svc-tiempo-real
+
+jobs:
+  planificar:
+    name: Planificar
+    runs-on: ubuntu-latest
+    outputs:
+      matriz: ${{ steps.matriz.outputs.matriz }}
+    steps:
+      - id: matriz
+        name: Lista de imágenes
+        env:
+          PEDIDAS: ${{ inputs.imagenes }}
+        run: |
+          lista="${PEDIDAS:-$TODAS_LAS_IMAGENES}"
+          json=$(echo "$lista" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -v '^$' | jq -R . | jq -cs .)
+          for i in $(echo "$json" | jq -r '.[]'); do
+            echo "$TODAS_LAS_IMAGENES" | tr ',' '\n' | sed 's/^ *//' | grep -qx "$i" || { echo "::error::Imagen desconocida: $i"; exit 1; }
+          done
+          echo "matriz=$json" >> "$GITHUB_OUTPUT"
+          echo "Imágenes: $json"
+
+  construir:
+    name: Construir ${{ matrix.imagen }}
+    needs: planificar
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        imagen: ${{ fromJson(needs.planificar.outputs.matriz) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+        if: inputs.plataforma == 'linux/arm64'
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Contexto = raíz del monorepo (npm ci -w con el package-lock.json común). El Dockerfile ya
+      # copia contratos/eventos a /app/contratos/eventos y fija CONTRATOS_DIR.
+      - name: Build de la imagen
+        run: |
+          docker buildx build --load --platform "${{ inputs.plataforma }}" \
+            -f "servicios/${{ matrix.imagen }}/Dockerfile" \
+            -t "qhatu/${{ matrix.imagen }}:${GITHUB_SHA}" .
+
+      - name: Escaneo con Trivy (CRITICAL/HIGH con parche)
+        run: |
+          IGNORAR=""
+          if [ -f .trivyignore ]; then IGNORAR="--ignorefile /repo/.trivyignore"; fi
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$GITHUB_WORKSPACE":/repo:ro \
+            aquasec/trivy:0.58.1 image \
+              --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress \
+              --scanners vuln,secret $IGNORAR \
+              "qhatu/${{ matrix.imagen }}:${GITHUB_SHA}"
+
+      - name: Guardar imagen
+        run: docker save "qhatu/${{ matrix.imagen }}:${GITHUB_SHA}" | gzip > "${{ matrix.imagen }}.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imagen-${{ matrix.imagen }}
+          path: ${{ matrix.imagen }}.tar.gz
+          retention-days: 1
+
+  desplegar:
+    name: Desplegar en ${{ inputs.entorno }}
+    needs: [planificar, construir]
+    runs-on: ubuntu-latest
+    # El Environment "produccion" tiene revisores obligatorios: aquí se pide la aprobación manual
+    environment: ${{ inputs.entorno }}
+    permissions:
+      contents: read
+      id-token: write # OIDC hacia AWS
+    env:
+      ENTORNO: ${{ inputs.entorno }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'sa-east-1' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Credenciales de AWS por OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROL_DESPLIEGUE }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: despliegue-${{ inputs.entorno }}-${{ github.run_id }}
+
+      - name: Leer el manifiesto de despliegue (SSM)
+        run: |
+          aws ssm get-parameter --name "/qhatu/$ENTORNO/despliegue/general" \
+            --query Parameter.Value --output text > general.json
+          aws ssm get-parameters-by-path --path "/qhatu/$ENTORNO/despliegue/unidades" \
+            --query 'Parameters[].Value' --output json | jq '[.[] | fromjson]' > unidades.json
+          jq . general.json
+          jq -r '.[] | "\(.contenedor): \(.despliegue)"' unidades.json
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: imagen-*
+          merge-multiple: true
+
+      - name: Publicar en ECR (etiqueta = commit, referencia por digest)
+        run: |
+          REGISTRO=$(jq -r .registro general.json)
+          PREFIJO=$(jq -r .prefijo_repositorios general.json)
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRO"
+          echo '{}' > digests.json
+          for archivo in *.tar.gz; do
+            img="${archivo%.tar.gz}"
+            repo="$PREFIJO/$img"
+            # Etiquetas inmutables: si el commit ya se publicó, se reutiliza su digest
+            digest=$(aws ecr describe-images --repository-name "$repo" --image-ids imageTag="$GITHUB_SHA" \
+              --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)
+            if [ -z "$digest" ] || [ "$digest" = "None" ]; then
+              gunzip -c "$archivo" | docker load
+              docker tag "qhatu/$img:$GITHUB_SHA" "$REGISTRO/$repo:$GITHUB_SHA"
+              docker push "$REGISTRO/$repo:$GITHUB_SHA"
+              digest=$(aws ecr describe-images --repository-name "$repo" --image-ids imageTag="$GITHUB_SHA" \
+                --query 'imageDetails[0].imageDigest' --output text)
+            fi
+            echo "$img -> $digest"
+            jq --arg k "$img" --arg v "$REGISTRO/$repo@$digest" '. + {($k): $v}' digests.json > d.tmp && mv d.tmp digests.json
+          done
+          jq . digests.json
+
+      - name: Resultado del escaneo de ECR (informativo)
+        continue-on-error: true
+        run: |
+          PREFIJO=$(jq -r .prefijo_repositorios general.json)
+          for img in $(jq -r 'keys[]' digests.json); do
+            aws ecr wait image-scan-complete --repository-name "$PREFIJO/$img" --image-id imageTag="$GITHUB_SHA" || true
+            aws ecr describe-image-scan-findings --repository-name "$PREFIJO/$img" --image-id imageTag="$GITHUB_SHA" \
+              --query 'imageScanFindings.findingSeverityCounts' --output json || true
+          done
+
+      - name: Registrar definiciones de tarea y desplegar
+        run: |
+          CLUSTER=$(jq -r .cluster general.json)
+          : > despliegues-codedeploy.txt
+          : > servicios-rolling.txt
+          # Unidades afectadas: las que usan una imagen publicada (principal o sidecar)
+          jq -c --slurpfile d digests.json \
+            '.[] | select(($d[0][.repositorio] != null) or (.sidecar_repositorio != null and $d[0][.sidecar_repositorio] != null))' \
+            unidades.json > afectadas.jsonl
+          while read -r u; do
+            familia=$(echo "$u" | jq -r .familia)
+            contenedor=$(echo "$u" | jq -r .contenedor)
+            tipo=$(echo "$u" | jq -r .despliegue)
+            img_principal=$(jq -r --arg r "$(echo "$u" | jq -r .repositorio)" '.[$r] // empty' digests.json)
+            sidecar=$(echo "$u" | jq -r '.sidecar_contenedor // empty')
+            img_sidecar=$(jq -r --arg r "$(echo "$u" | jq -r '.sidecar_repositorio // ""')" '.[$r] // empty' digests.json)
+
+            # Parte de la última revisión (incluye los cambios de variables hechos con Terraform)
+            aws ecs describe-task-definition --task-definition "$familia" --query taskDefinition > td.json
+            jq --arg c "$contenedor" --arg i "$img_principal" --arg s "$sidecar" --arg si "$img_sidecar" '
+              .containerDefinitions |= map(
+                if (.name == $c and $i != "") then .image = $i
+                elif (.name == $s and $si != "") then .image = $si
+                else . end)
+              | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities,
+                    .registeredAt, .registeredBy, .deregisteredAt)' td.json > td-nueva.json
+            arn=$(aws ecs register-task-definition --cli-input-json file://td-nueva.json \
+              --query taskDefinition.taskDefinitionArn --output text)
+            echo "$contenedor: $arn ($tipo)"
+
+            case "$tipo" in
+              codedeploy)
+                puerto=$(echo "$u" | jq -r .puerto)
+                appspec=$(jq -cn --arg td "$arn" --arg c "$contenedor" --argjson p "$puerto" \
+                  '{version: 1, Resources: [{TargetService: {Type: "AWS::ECS::Service", Properties: {
+                     TaskDefinition: $td, LoadBalancerInfo: {ContainerName: $c, ContainerPort: $p}}}}]}')
+                revision=$(jq -cn --arg a "$appspec" '{revisionType: "AppSpecContent", appSpecContent: {content: $a}}')
+                id=$(aws deploy create-deployment \
+                  --application-name "$(echo "$u" | jq -r .codedeploy_app)" \
+                  --deployment-group-name "$(echo "$u" | jq -r .codedeploy_grupo)" \
+                  --revision "$revision" --query deploymentId --output text)
+                echo "$contenedor $id" >> despliegues-codedeploy.txt
+                ;;
+              rolling)
+                aws ecs update-service --cluster "$CLUSTER" --service "$(echo "$u" | jq -r .servicio)" \
+                  --task-definition "$arn" --query 'service.serviceName' --output text
+                echo "$(echo "$u" | jq -r .servicio)" >> servicios-rolling.txt
+                ;;
+              programada)
+                echo "  la próxima ejecución programada usará esta revisión"
+                ;;
+            esac
+          done < afectadas.jsonl
+
+      - name: Esperar despliegues rolling
+        run: |
+          CLUSTER=$(jq -r .cluster general.json)
+          if [ -s servicios-rolling.txt ]; then
+            # aws ecs wait admite hasta 10 servicios por llamada
+            xargs -n 10 aws ecs wait services-stable --cluster "$CLUSTER" --services < servicios-rolling.txt
+            echo "Servicios estables: $(tr '\n' ' ' < servicios-rolling.txt)"
+          fi
+
+      - name: Esperar despliegues blue/green (CodeDeploy)
+        run: |
+          fallo=0
+          while read -r contenedor id; do
+            [ -z "$id" ] && continue
+            echo "Esperando $contenedor ($id): canary 10% 5 min, luego 100% y blue vivo 15 min"
+            if ! aws deploy wait deployment-successful --deployment-id "$id"; then
+              estado=$(aws deploy get-deployment --deployment-id "$id" --query 'deploymentInfo.[status,errorInformation.message]' --output text)
+              echo "::error::$contenedor: $estado (CodeDeploy devolvió el tráfico a blue)"
+              fallo=1
+            fi
+          done < despliegues-codedeploy.txt
+          exit $fallo
+
+      - uses: actions/setup-node@v4
+        if: inputs.frontend
+        with:
+          node-version: 22
+
+      - name: Publicar PWA y back-office (S3 + CloudFront)
+        if: inputs.frontend
+        run: |
+          export VITE_API_URL=$(jq -r .api_url general.json)
+          export VITE_WS_URL=$(jq -r .websocket_url general.json)
+          export VITE_COGNITO_USER_POOL_ID=$(jq -r .cognito_user_pool general.json)
+          export VITE_COGNITO_DOMINIO=$(jq -r .cognito_dominio general.json)
+          npm ci
+          VITE_COGNITO_CLIENTE_ID=$(jq -r .cognito_cliente_web general.json) npm run build -w @qhatu/web-qhatu
+          VITE_COGNITO_CLIENTE_ID=$(jq -r .cognito_cliente_backoffice general.json) npm run build -w @qhatu/backoffice
+          for app in web backoffice; do
+            dir=frontend/$([ "$app" = web ] && echo web-qhatu || echo backoffice)/dist
+            bucket=$(jq -r ".bucket_$app" general.json)
+            dist=$(jq -r ".distribucion_$app" general.json)
+            # Archivos con hash: caché larga; index.html: sin caché
+            aws s3 sync "$dir" "s3://$bucket" --delete --exclude index.html \
+              --cache-control "public,max-age=31536000,immutable"
+            aws s3 cp "$dir/index.html" "s3://$bucket/index.html" --cache-control "no-cache"
+            aws cloudfront create-invalidation --distribution-id "$dist" --paths "/index.html" "/" > /dev/null
+            echo "$app publicado en $bucket"
+          done
+
+      - name: Resumen
+        if: always()
+        run: |
+          {
+            echo "### Despliegue en $ENTORNO"
+            echo ""
+            echo "| Imagen | Referencia |"
+            echo "|---|---|"
+            [ -f digests.json ] && jq -r 'to_entries[] | "| \(.key) | `\(.value)` |"' digests.json
+            echo ""
+            [ -f general.json ] && echo "API: $(jq -r .api_url general.json)"
+          } >> "$GITHUB_STEP_SUMMARY"
