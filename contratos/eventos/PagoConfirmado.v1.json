@@ -72,6 +72,15 @@
               }
             }
           }
+        },
+        "vendedorIds": {
+          "type": "array",
+          "description": "Opcional. Vendedores de los subpedidos del pedido pagado, para que svc-tiempo-real avise en vivo a cada uno",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
         }
       }
     }

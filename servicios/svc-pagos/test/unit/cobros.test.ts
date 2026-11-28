@@ -92,6 +92,10 @@ describe('ConfirmarPago (webhook + consulta a la pasarela)', () => {
         { productoId: PROD_2, cantidad: 1 },
       ],
     });
+    // vendedorIds (opcional): un vendedor por subpedido, sin repetir
+    const vendedorIds = (eventos[0].datos as { vendedorIds: string[] }).vendedorIds;
+    expect(vendedorIds.length).toBeGreaterThan(0);
+    expect(new Set(vendedorIds).size).toBe(vendedorIds.length);
     const r = await almacen.ejecutar((tx) => tx.retenciones.porSubpedido(SUB_A));
     expect(r?.estado).toBe('RETENIDA');
     expect(almacen.saldo(CUENTA_CUSTODIA)).toBe(15000);

@@ -70,4 +70,4 @@ Con la pasarela simulada y `PASARELA_SIMULADA_WEBHOOK_URL`, cada cobro recibe su
 PASARELA_SECRETO_WEBHOOK=cambiar-en-local npm run simular-webhook -w @qhatu/svc-pagos -- sim-<pedidoId>
 ```
 
-Pruebas: `npm test -w @qhatu/svc-pagos` (unitarias y de API con adaptadores en memoria; la de PostgreSQL se salta si la base no responde). Imagen: `docker build -t svc-pagos servicios/svc-pagos`.
+Pruebas: `npm test -w @qhatu/svc-pagos` (unitarias y de API con adaptadores en memoria; la de PostgreSQL se salta si la base no responde). Imagen (contexto en la raíz del monorepo): `docker build -f servicios/svc-pagos/Dockerfile -t qhatu/svc-pagos .`.

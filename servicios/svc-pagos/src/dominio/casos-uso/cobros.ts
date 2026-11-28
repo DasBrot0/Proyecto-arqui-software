@@ -279,6 +279,8 @@ export class ConfirmarPago {
       ),
     );
     const items = agregarItems(retenciones);
+    // Vendedores del pedido (campo opcional): svc-tiempo-real les avisa en vivo (ADR-TRE-01)
+    const vendedorIds = [...new Set(retenciones.map((r) => r.vendedorId))];
     await tx.outbox.agregar(
       crearEvento(
         'PagoConfirmado',
@@ -290,6 +292,7 @@ export class ConfirmarPago {
           moneda: MONEDA,
           confirmadoEn: ahora.toISOString(),
           ...(items.length > 0 ? { items } : {}),
+          ...(vendedorIds.length > 0 ? { vendedorIds } : {}),
         },
         cobro.pedidoId,
         ahora,
