@@ -4,6 +4,8 @@
 
 const BASE = import.meta.env.VITE_API_URL ?? '';
 const COMPRADOR_DEMO = '99999999-9999-4999-8999-999999999999';
+// Vendedor de los datos de demostración de svc-catalogo (panel «Subpedidos nuevos»)
+const VENDEDOR_DEMO = '44444444-4444-4444-8444-444444444444';
 
 export function usuarioActual(): string {
   try {
@@ -11,6 +13,29 @@ export function usuarioActual(): string {
   } catch {
     return COMPRADOR_DEMO;
   }
+}
+
+export function vendedorActual(): string {
+  try {
+    return localStorage.getItem('qhatu.vendedor') ?? VENDEDOR_DEMO;
+  } catch {
+    return VENDEDOR_DEMO;
+  }
+}
+
+// URL de la conexión en vivo (ADR-TRE-01). En AWS: wss://… de la API Gateway WebSocket API con
+// ?token=<JWT de Cognito> (se valida en $connect). En local: el servidor ws de svc-tiempo-real
+// (puerto 3010) con ?usuarioId=, como el X-Usuario-Id del resto de las llamadas.
+export function urlTiempoReal(usuarioId: string): string {
+  const base = import.meta.env.VITE_WS_URL ?? 'ws://localhost:3010';
+  let token: string | null = null;
+  try {
+    token = localStorage.getItem('qhatu.token');
+  } catch {
+    token = null;
+  }
+  const consulta: Record<string, string> = token ? { token } : { usuarioId };
+  return `${base}?${new URLSearchParams(consulta)}`;
 }
 
 export class ErrorApi extends Error {
@@ -72,12 +97,48 @@ export interface Carrito {
   items: ItemCarrito[];
 }
 
+// Asistente de compra (contratos/apis/asistente.v1.yaml)
+export interface RespuestaAsistente {
+  respuesta: string;
+  productos: { productoId: string; motivo: string }[];
+  herramientasUsadas: string[];
+}
+
+export interface Subpedido {
+  subpedidoId: string;
+  pedidoId: string;
+  estado: string;
+  items: { productoId: string; cantidad: number }[];
+}
+
+// Aviso en vivo: tipo = nombre del evento de dominio
+export interface MensajeTiempoReal {
+  tipo: string;
+  datos: Record<string, unknown>;
+  ocurridoEn: string;
+}
+
 export const api = {
   buscar: (q: string, orden = 'relevancia') =>
     pedir<ResultadoBusqueda>(`/v1/busqueda?${new URLSearchParams({ q, orden })}`),
   sugerir: (q: string) =>
     pedir<{ sugerencias: string[] }>(`/v1/sugerencias?${new URLSearchParams({ q })}`),
   ficha: (id: string) => pedir<Ficha>(`/v1/productos/${encodeURIComponent(id)}`),
+  // Productos similares de la ficha (ADR-CAT-10)
+  similares: (id: string, limite = 6) =>
+    pedir<{ items: ProductoResumen[] }>(
+      `/v1/busqueda/productos/${encodeURIComponent(id)}/similares?limite=${limite}`,
+    ),
+  consultarAsistente: (mensaje: string) =>
+    pedir<RespuestaAsistente>('/v1/asistente/consultas', {
+      method: 'POST',
+      body: JSON.stringify({ mensaje }),
+    }),
+  // Subpedidos del vendedor (RF-PED-09): el estado siempre se lee por REST
+  subpedidosVendedor: () =>
+    pedir<{ items: Subpedido[] }>('/v1/vendedor/subpedidos', {
+      headers: { 'X-Usuario-Id': vendedorActual() },
+    }),
   carrito: () => pedir<Carrito>('/v1/carrito'),
   ponerEnCarrito: (productoId: string, cantidad: number) =>
     pedir<void>(`/v1/carrito/items/${productoId}`, {

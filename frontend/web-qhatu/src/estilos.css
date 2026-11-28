@@ -84,3 +84,22 @@ input {
 .mensaje.error {
   color: #c62828;
 }
+
+.asistente {
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 16px 0;
+}
+
+.tarjeta small {
+  color: #555;
+}
+
+.conexion.conectado {
+  color: #2e7d32;
+}
+
+.conexion.reconectando {
+  color: #c62828;
+}

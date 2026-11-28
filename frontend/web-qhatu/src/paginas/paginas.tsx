@@ -35,9 +35,11 @@ export function PaginaBusqueda({ alAbrir }: { alAbrir: (id: string) => void }) {
 export function PaginaFicha({
   productoId,
   alVolver,
+  alAbrir,
 }: {
   productoId: string;
   alVolver: () => void;
+  alAbrir?: (id: string) => void;
 }) {
   const { datos, error, cargando } = useConsulta(() => api.ficha(productoId), [productoId]);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -65,7 +67,30 @@ export function PaginaFicha({
           {aviso && <p className="mensaje">{aviso}</p>}
         </article>
       )}
+      {alAbrir && <ProductosSimilares productoId={productoId} alAbrir={alAbrir} />}
     </section>
+  );
+}
+
+// «Productos similares» de la ficha (svc-busqueda, ADR-CAT-10). Si falla, la sección no aparece.
+function ProductosSimilares({
+  productoId,
+  alAbrir,
+}: {
+  productoId: string;
+  alAbrir: (id: string) => void;
+}) {
+  const { datos } = useConsulta(() => api.similares(productoId), [productoId]);
+  if (!datos?.items.length) return null;
+  return (
+    <aside>
+      <h3>Productos similares</h3>
+      <div className="grilla">
+        {datos.items.map((p) => (
+          <TarjetaProducto key={p.productoId} producto={p} alAbrir={alAbrir} />
+        ))}
+      </div>
+    </aside>
   );
 }
 
