@@ -15,6 +15,8 @@ export interface OpcionesConsumidor {
   maxIntentos?: number;
 }
 
+// ESC-PED-02 (Disponibilidad) · ADR-TAC-PED-02 (táctica Reintentos) · DEC-36 (9.5, iteración 4).
+// Cola durable con espera creciente: cubre caídas del proveedor de minutos u horas.
 // Adaptador de entrada AMQP: valida el evento contra su contrato, llama al caso de uso y confirma.
 // La idempotencia la resuelve el caso de uso (tabla de eventos procesados en la misma transacción).
 // Un evento inválido va directo a la DLQ; un error se reintenta con espera creciente y, al agotar

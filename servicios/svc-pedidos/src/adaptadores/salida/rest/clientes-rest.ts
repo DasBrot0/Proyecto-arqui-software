@@ -31,6 +31,7 @@ async function postJson<T>(
   return (await res.json()) as T;
 }
 
+// ESC-PED-05 · ADR-TAC-PED-05 · ADR-CAT-03: precio y stock vigentes de la fuente oficial (sin caché).
 export class ClienteCatalogo implements CatalogoPreciosStock {
   constructor(
     private readonly baseUrl: string,
@@ -49,6 +50,7 @@ export class ClienteCatalogo implements CatalogoPreciosStock {
   }
 }
 
+// ESC-PED-01 (Disponibilidad) · ADR-TAC-PED-01 (degradación) · DEC-44 (9.5, iteración 6).
 // Si Logística no responde en 800 ms (o responde con error) se usa la tarifa de respaldo por
 // distrito (ADR-TAC-PED-01). Las tarifas vienen de la configuración (TARIFAS_RESPALDO); el
 // subpedido queda marcado con tarifaRespaldo y se cuenta en pedidos_cotizacion_respaldo_total.

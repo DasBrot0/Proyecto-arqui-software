@@ -33,6 +33,7 @@ export function crearApp(d: DependenciasApi) {
       res.status(404).json({ error: err.message });
       return;
     }
+    // ESC-PED-05 · ADR-TAC-PED-05: precio manipulado → 409 con los precios vigentes
     if (err instanceof PrecioNoCoincideError) {
       res.status(409).json({ error: err.message, preciosVigentes: err.preciosVigentes });
       return;

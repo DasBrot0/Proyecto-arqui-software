@@ -31,6 +31,8 @@ interface Canalizacion {
   limitador: LimitadorTasa;
 }
 
+// ESC-PED-02 (Disponibilidad) · patrón cloud Ambassador (8.1) · DEC-36 (9.5, iteración 4).
+// Cubre fallas de segundos; las caídas largas las cubre la cola de ADR-TAC-PED-02 del worker.
 // Núcleo del Ambassador: cada llamada saliente pasa por limitador de tasa → interruptor de
 // circuito (opossum, uno por proveedor) → reintentos con backoff + jitter → timeout por intento.
 export class EnviadorResiliente {
