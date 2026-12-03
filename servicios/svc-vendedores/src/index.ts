@@ -8,7 +8,7 @@ import { AlmacenVendedoresPg } from './adaptadores/salida/postgres/almacen-pg';
 import { aplicarMigraciones } from './adaptadores/salida/postgres/migraciones';
 import { crearPool } from './adaptadores/salida/postgres/pool';
 import { CacheRedis } from './adaptadores/salida/redis/cache-redis';
-import { ProveedorIdentidadSimulado } from './adaptadores/salida/terceros/proveedor-identidad-simulado';
+import { crearProveedorIdentidad } from './adaptadores/salida/terceros/fabrica-proveedor';
 import { crearApp } from './app';
 import { config } from './config';
 import { ServicioDisputas } from './dominio/disputas';
@@ -32,7 +32,11 @@ async function main() {
   const cache = redis ? new CacheRedis(redis) : sinCache;
   const vendedores = new ServicioVendedores(
     uow,
-    new ProveedorIdentidadSimulado(config.porcentajeFallasIdentidad),
+    crearProveedorIdentidad({
+      tipo: config.proveedorIdentidad,
+      url: config.proveedorIdentidadUrl,
+      porcentajeFallas: config.porcentajeFallasIdentidad,
+    }),
     new CifradorAesGcm(config.claveMaestra),
     undefined,
     cache,
@@ -50,7 +54,11 @@ async function main() {
     vendedores
       .verificarPendientes()
       .then((r) => {
-        if (r.verificados + r.observados + r.reintentos > 0) log('info', 'Verificación', r);
+        if (r.alterados > 0) {
+          log('error', 'Documento cifrado alterado: registro enviado a revisión manual', r);
+        } else if (r.verificados + r.observados + r.reintentos > 0) {
+          log('info', 'Verificación', r);
+        }
       })
       .catch((err) => log('error', 'Falló la verificación de identidad', { error: String(err) }));
   }, config.intervaloVerificacionMs);

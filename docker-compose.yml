@@ -251,6 +251,10 @@ services:
       CLAVE_MAESTRA_DOCUMENTOS: solo-desarrollo-cambiar-esta-clave # en AWS: Secrets Manager
       DIAS_PERIODO_RECLAMO: '7'
       PROVEEDOR_IDENTIDAD_FALLAS: ${PROVEEDOR_IDENTIDAD_FALLAS:-0}
+      PROVEEDOR_IDENTIDAD: ${PROVEEDOR_IDENTIDAD:-simulado} # ESC-VEN-10: simulado | http
+      PROVEEDOR_IDENTIDAD_URL: ${PROVEEDOR_IDENTIDAD_URL:-http://host.docker.internal:4010}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway' # proveedor HTTP simulado en el host (Linux)
     depends_on: *depende-infra
     ports:
       - '3006:3000'
