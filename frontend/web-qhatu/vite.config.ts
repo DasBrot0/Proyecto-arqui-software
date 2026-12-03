@@ -11,9 +11,13 @@ export default defineConfig({
       '/v1/sugerencias': 'http://localhost:3007',
       '/v1/productos': 'http://localhost:3000',
       '/v1/categorias': 'http://localhost:3000',
-      '/v1/carrito': 'http://localhost:3002',
-      '/v1/pedidos': 'http://localhost:3002',
-      '/v1/vendedor/subpedidos': 'http://localhost:3002',
+      // svc-pedidos exige X-Rol: en AWS el API Gateway lo deriva de los grupos de Cognito del JWT
+      '/v1/carrito': { target: 'http://localhost:3002', headers: { 'X-Rol': 'comprador' } },
+      '/v1/pedidos': { target: 'http://localhost:3002', headers: { 'X-Rol': 'comprador' } },
+      '/v1/vendedor/subpedidos': {
+        target: 'http://localhost:3002',
+        headers: { 'X-Rol': 'vendedor' },
+      },
       '/v1/asistente': 'http://localhost:3008',
       // El canal en vivo no pasa por aquí: la web abre ws://localhost:3010 (svc-tiempo-real)
     },

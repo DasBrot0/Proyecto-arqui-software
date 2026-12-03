@@ -1,0 +1,15 @@
+# Contexto del build de frontend/Dockerfile (la raíz del monorepo); reemplaza al .dockerignore raíz,
+# que excluye frontend/.
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+.git
+.github
+.husky
+.semgrep
+servicios
+infra
+docs
+contratos
