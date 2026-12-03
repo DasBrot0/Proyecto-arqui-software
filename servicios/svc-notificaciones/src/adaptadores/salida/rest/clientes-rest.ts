@@ -28,12 +28,12 @@ export class ClienteAmbassador implements CanalNotificacion {
       const cuerpo = (await res.json()) as { proveedorMensajeId: string };
       return { proveedorMensajeId: cuerpo.proveedorMensajeId };
     }
-    const detalle = await res.text();
+    await res.body?.cancel();
     // 429 (tasa), 503 (circuito abierto) y 5xx son transitorios: se reintenta desde la cola
     if (res.status === 429 || res.status >= 500) {
-      throw new Error(`Ambassador respondió ${res.status}: ${detalle}`);
+      throw new Error(`Ambassador respondió ${res.status}`);
     }
-    throw new EnvioRechazadoError(`Ambassador rechazó el mensaje (${res.status}): ${detalle}`);
+    throw new EnvioRechazadoError(`Ambassador rechazó el mensaje (${res.status})`);
   }
 }
 
