@@ -1,4 +1,5 @@
 import amqp from 'amqplib';
+import { ColaEstadosAmqp, consumirEstados } from './adaptadores/entrada/consumidor-estados';
 import { consumirEventosPedidos } from './adaptadores/entrada/eventos-pedidos';
 import { PublicadorOutbox } from './adaptadores/salida/mensajeria/publicador-outbox';
 import { leerSecretos } from './api/webhooks';
@@ -14,6 +15,10 @@ async function main() {
   const canalPublicacion = await conexion.createConfirmChannel();
   await new PublicadorOutbox(pool, canalPublicacion, config.intervaloOutboxMs).iniciar();
   await consumirEventosPedidos(await conexion.createChannel(), validador, envios);
+  // Receptor de webhooks -> cola durable -> Consumidor de estados (ADR-LOG-02)
+  const colaEstados = new ColaEstadosAmqp(await conexion.createConfirmChannel());
+  await colaEstados.iniciar();
+  await consumirEstados(await conexion.createChannel(), envios, config.prefetchEstados);
 
   // Envíos sin guía (ningún courier respondió): se reintentan periódicamente (ESC-LOG-01)
   setInterval(() => {
@@ -22,9 +27,14 @@ async function main() {
       .catch((err) => log('error', 'Falló el reintento de guías', { error: String(err) }));
   }, config.intervaloReintentoGuiasMs);
 
-  crearApp({ cotizacion, envios, secretosWebhook: leerSecretos(config.secretosWebhook) }).listen(
-    config.puerto,
-    () => log('info', `svc-logistica escuchando en el puerto ${config.puerto}`),
+  crearApp({
+    cotizacion,
+    envios,
+    secretosWebhook: leerSecretos(config.secretosWebhook),
+    colaEstados,
+    ventanaFirmaSegundos: config.ventanaFirmaSegundos,
+  }).listen(config.puerto, () =>
+    log('info', `svc-logistica escuchando en el puerto ${config.puerto}`),
   );
 }
 

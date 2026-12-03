@@ -14,6 +14,7 @@ export async function declararCola(
   canal: Channel,
   cola: string,
   clavesRuteo: string[],
+  argumentos: Record<string, unknown> = {},
 ): Promise<void> {
   await declararExchange(canal);
   const dlq = `${cola}.dlq`;
@@ -23,6 +24,7 @@ export async function declararCola(
     durable: true,
     deadLetterExchange: EXCHANGE_FALLIDOS,
     deadLetterRoutingKey: cola,
+    arguments: argumentos,
   });
   for (const clave of clavesRuteo) {
     await canal.bindQueue(cola, EXCHANGE_EVENTOS, clave);

@@ -4,15 +4,39 @@ import type {
   EstadoComun,
   Envio,
   EstadoEnvio,
+  Evidencia,
   ModoIntegracion,
   Tarifa,
 } from './modelo';
 
-// Puerto `Courier` (ADR-LOG-05): una sola interfaz para todos los couriers. La implementa una
-// fachada que enruta a un adaptador por courier según su modo de integración (Strangler Fig).
+// Notificación de un courier ya leída por su adaptador, todavía con el estado en su vocabulario
+export interface NotificacionCourier {
+  guia: string;
+  estadoExterno: string;
+  fecha: Date;
+  evidencia?: Evidencia;
+}
+
+// Puerto `Courier` (ADR-LOG-01, ADR-TAC-LOG-07, ADR-TAC-LOG-09): una sola interfaz para todos los
+// couriers. La implementa una fachada que enruta a un adaptador por courier según su modo de
+// integración (Strangler Fig). Cada adaptador de API lee el JSON de su propio webhook.
 export interface Courier {
   generarGuia(courier: DatosCourier, envio: Envio): Promise<string>;
   anularGuia(courier: DatosCourier, guia: string): Promise<void>;
+  parsearWebhook(courier: DatosCourier, cuerpo: Record<string, unknown>): NotificacionCourier;
+}
+
+// Mensaje que el Receptor de webhooks deja en la cola durable `logistica.estados-courier`
+// (ADR-LOG-02) y que procesa el Consumidor de estados.
+export interface MensajeEstadoCourier {
+  courierId: string;
+  idNotificacion: string; // se registra en evento_procesado: un reenvío no se aplica dos veces
+  cuerpo: Record<string, unknown>;
+  recibidoEn: string;
+}
+
+export interface ColaEstadosCourier {
+  encolar(mensaje: MensajeEstadoCourier): Promise<void>;
 }
 
 export interface CifradorCampos {
