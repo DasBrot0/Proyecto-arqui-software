@@ -87,6 +87,7 @@ export class ServicioDisputas {
   }
 
   // RF-VEN-09: la resolución y su evento se guardan juntos (outbox, ADR-TAC-VEN-07)
+  // ESC-VEN-07 (interoperabilidad): contrato adaptado DisputaResuelta.v1 hacia Pagos (DEC-46).
   async resolver(
     analista: Usuario,
     disputaId: string,

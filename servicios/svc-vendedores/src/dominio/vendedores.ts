@@ -199,6 +199,7 @@ export class ServicioVendedores {
     return { ...vistaPublica(v), motivo: v.motivo, tipoDocumento: v.tipoDocumento };
   }
 
+  // ESC-VEN-03 (rendimiento): táctica «Mantener múltiples copias de datos» (Cache-Aside).
   // Perfil público con cache-aside: primero Redis; si no está, la base y se guarda con TTL de 30 s
   // (ADR-TAC-VEN-03)
   async perfil(vendedorId: string) {
