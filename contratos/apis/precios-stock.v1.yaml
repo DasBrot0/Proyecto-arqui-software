@@ -24,7 +24,7 @@ paths:
                   maxItems: 50
                   items: { type: string, format: uuid }
       responses:
-        "200":
+        '200':
           description: Precio y stock por producto
           content:
             application/json:
@@ -36,14 +36,27 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [productoId, precio, moneda, stockDisponible, estado, version, actualizadoEn]
+                      required:
+                        [
+                          productoId,
+                          precio,
+                          moneda,
+                          stockDisponible,
+                          estado,
+                          version,
+                          actualizadoEn,
+                        ]
                       properties:
                         productoId: { type: string, format: uuid }
-                        precio: { type: string, description: "Monto decimal como cadena" }
+                        precio: { type: string, description: 'Monto decimal como cadena' }
                         moneda: { type: string, const: PEN }
                         stockDisponible: { type: integer, minimum: 0 }
                         estado: { type: string, enum: [disponible, agotado, no_disponible] }
                         version: { type: integer }
                         actualizadoEn: { type: string, format: date-time }
-        "400":
+                        vendedorId:
+                          type: string
+                          format: uuid
+                          description: Opcional. Vendedor del producto; Pedidos lo usa para dividir en subpedidos
+        '400':
           description: Solicitud inválida (por ejemplo, más de 50 productos)
