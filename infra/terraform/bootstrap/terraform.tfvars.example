@@ -1,0 +1,7 @@
+# Copia este archivo como terraform.tfvars y cambia el nombre (debe ser único en todo S3)
+region               = "sa-east-1"
+nombre_bucket_estado = "qhatu-terraform-estado-123456789012"
+crear_oidc_github    = true
+crear_rol_opensearch    = true # false si la cuenta ya tiene AWSServiceRoleForAmazonOpenSearchService
+presupuesto_mensual_usd = 50
+correo_presupuesto      = "tu-correo@ejemplo.com"

@@ -1,14 +1,16 @@
 import { Router } from 'express';
-import type { RepositorioProductosMemoria } from '../adaptadores/salida/repositorio-productos-memoria';
-import { aItemPrecioStock, validarProductoIds } from '../dominio/precio-stock';
+import type { ConsultasCatalogo } from '../dominio/casos-uso/consultas';
 
-export function rutasPreciosStock(repositorio: RepositorioProductosMemoria): Router {
+// API de precio y stock para Pedidos (contratos/apis/precios-stock.v1.yaml). Sin caché.
+// PORCENTAJE_FALLAS (0 a 100) simula caídas de la base para probar las alertas (demo 0.2.3).
+export function rutasPreciosStock(consultas: ConsultasCatalogo, porcentajeFallas = 0): Router {
   const router = Router();
 
   router.post('/consultas', async (req, res) => {
-    const ids = validarProductoIds(req.body?.productoIds);
-    const productos = await repositorio.buscarPorIds(ids);
-    res.json({ items: productos.map(aItemPrecioStock) });
+    if (Math.random() * 100 < porcentajeFallas) {
+      throw new Error('Base de datos no disponible (falla simulada)');
+    }
+    res.json({ items: await consultas.preciosStock(req.body?.productoIds) });
   });
 
   return router;

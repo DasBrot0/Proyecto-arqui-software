@@ -1,0 +1,115 @@
+import type { ConsumeMessage } from 'amqplib';
+import { describe, expect, it, vi } from 'vitest';
+import { procesarMensaje } from '../../src/adaptadores/entrada/consumidor-eventos';
+import {
+  EventoInvalidoError,
+  ValidadorEventos,
+} from '../../src/adaptadores/salida/mensajeria/validador-eventos';
+import { claveRuteo, crearEvento } from '../../src/dominio/eventos';
+
+const validador = new ValidadorEventos();
+const VENDEDOR = '44444444-4444-4444-8444-444444444444';
+
+function eventoSuspension() {
+  return crearEvento(
+    'VendedorSuspendido',
+    'svc-vendedores',
+    { vendedorId: VENDEDOR, motivo: 'fraude', suspendidoEn: new Date().toISOString() },
+    'VEN-1',
+  );
+}
+
+function mensaje(contenido: unknown, intentos?: number): ConsumeMessage {
+  return {
+    content: Buffer.from(JSON.stringify(contenido)),
+    properties: { headers: intentos ? { 'x-intentos': intentos } : {} },
+    fields: {},
+  } as unknown as ConsumeMessage;
+}
+
+function canalFalso() {
+  return { ack: vi.fn(), nack: vi.fn(), sendToQueue: vi.fn() };
+}
+
+describe('ValidadorEventos', () => {
+  it('acepta un evento que cumple su contrato y arma la routing key', () => {
+    const evento = eventoSuspension();
+    expect(validador.validar(evento)).toBe(evento);
+    expect(claveRuteo(evento)).toBe('VendedorSuspendido.v1');
+  });
+
+  it('rechaza un evento sin contrato o con campos faltantes', () => {
+    expect(() => validador.validar({ tipo: 'Desconocido', version: 1 })).toThrow(
+      EventoInvalidoError,
+    );
+    const evento = eventoSuspension();
+    expect(() => validador.validar({ ...evento, datos: { vendedorId: VENDEDOR } })).toThrow(
+      EventoInvalidoError,
+    );
+  });
+
+  it('carga los contratos nuevos de la entrega 2', () => {
+    const disputa = crearEvento(
+      'DisputaAbierta',
+      'svc-vendedores',
+      {
+        disputaId: VENDEDOR,
+        subpedidoId: VENDEDOR,
+        vendedorId: VENDEDOR,
+        motivo: 'no llegó',
+        abiertaEn: new Date().toISOString(),
+      },
+      'PED-1',
+    );
+    expect(() => validador.validar(disputa)).not.toThrow();
+  });
+});
+
+describe('procesarMensaje (consumidor AMQP)', () => {
+  const cola = 'catalogo.pruebas';
+
+  it('confirma el mensaje cuando el manejador termina bien', async () => {
+    const canal = canalFalso();
+    const manejador = vi.fn().mockResolvedValue(undefined);
+    await procesarMensaje(canal, mensaje(eventoSuspension()), {
+      cola,
+      validador,
+      manejadores: { VendedorSuspendido: manejador },
+    });
+    expect(manejador).toHaveBeenCalledOnce();
+    expect(canal.ack).toHaveBeenCalledOnce();
+  });
+
+  it('envía a la DLQ un evento que no cumple el contrato', async () => {
+    const canal = canalFalso();
+    await procesarMensaje(canal, mensaje({ tipo: 'VendedorSuspendido', version: 1 }), {
+      cola,
+      validador,
+      manejadores: {},
+    });
+    expect(canal.nack).toHaveBeenCalledWith(expect.anything(), false, false);
+  });
+
+  it('ignora (confirma) eventos sin manejador', async () => {
+    const canal = canalFalso();
+    await procesarMensaje(canal, mensaje(eventoSuspension()), { cola, validador, manejadores: {} });
+    expect(canal.ack).toHaveBeenCalledOnce();
+  });
+
+  it('reintenta con espera creciente y luego envía a la DLQ', async () => {
+    const canal = canalFalso();
+    const falla = vi.fn().mockRejectedValue(new Error('base caída'));
+    const opciones = { cola, validador, manejadores: { VendedorSuspendido: falla } };
+    await procesarMensaje(canal, mensaje(eventoSuspension()), opciones, 3, 1);
+    expect(canal.sendToQueue).toHaveBeenCalledWith(
+      cola,
+      expect.any(Buffer),
+      expect.objectContaining({ headers: expect.objectContaining({ 'x-intentos': 1 }) }),
+    );
+    expect(canal.ack).toHaveBeenCalledOnce();
+
+    const canal2 = canalFalso();
+    await procesarMensaje(canal2, mensaje(eventoSuspension(), 2), opciones, 3, 1);
+    expect(canal2.nack).toHaveBeenCalledWith(expect.anything(), false, false);
+  });
+});

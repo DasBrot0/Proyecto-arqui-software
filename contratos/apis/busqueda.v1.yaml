@@ -1,0 +1,155 @@
+openapi: 3.1.0
+info:
+  title: API de búsqueda (svc-busqueda)
+  version: 1.0.0
+  description: >
+    Búsqueda de productos sobre el índice `productos` de OpenSearch (copia de solo lectura del
+    catálogo). La consumen la Web Qhatu (búsqueda, sugerencias y similares en la ficha) y
+    catalogo-mcp (herramientas buscar_productos y productos_similares). Búsqueda híbrida y
+    similares por embeddings (ADR-CAT-10): si el modelo de embeddings falla, la híbrida usa solo
+    texto y los similares usan more_like_this. 503 en modo degradado (interruptor de circuito).
+servers:
+  - url: http://localhost:3007
+paths:
+  /v1/busqueda:
+    get:
+      summary: Busca productos con filtros, orden y conteo por categoría
+      operationId: buscarProductos
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: categoria, in: query, description: categoriaId, schema: { type: string } }
+        - { name: precioMin, in: query, schema: { type: number, minimum: 0 } }
+        - { name: precioMax, in: query, schema: { type: number, minimum: 0 } }
+        - name: orden
+          in: query
+          schema:
+            type: string
+            enum: [relevancia, precio_asc, precio_desc, mas_vendidos]
+            default: relevancia
+        - { name: pagina, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - name: modo
+          in: query
+          description: >
+            Sin el parámetro (o `texto`), búsqueda por palabras como hasta ahora. `hibrido` suma
+            una consulta k-NN sobre el embedding del texto buscado, con los mismos filtros.
+          schema: { type: string, enum: [texto, hibrido], default: texto }
+        - name: soloConStock
+          in: query
+          description: Solo productos en estado disponible
+          schema: { type: boolean, default: false }
+        - name: limite
+          in: query
+          description: Resultados por página
+          schema: { type: integer, minimum: 1, maximum: 24, default: 24 }
+      responses:
+        '200':
+          description: Resultados de la página y conteo por categoría
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, pagina, items, conteoPorCategoria]
+                properties:
+                  total: { type: integer }
+                  pagina: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Producto' }
+                  conteoPorCategoria:
+                    type: object
+                    additionalProperties: { type: integer }
+        '400':
+          description: Parámetros inválidos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Modo degradado (OpenSearch no responde); la web muestra la navegación por categorías
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/busqueda/productos/{productoId}/similares:
+    get:
+      summary: Productos similares a uno dado
+      description: >
+        k-NN con el embedding del producto (HNSW, coseno); si el producto se indexó sin embedding,
+        more_like_this sobre título y descripción. Excluye el propio producto y los no disponibles.
+      operationId: productosSimilares
+      parameters:
+        - name: productoId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: limite
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 10, default: 10 }
+      responses:
+        '200':
+          description: Hasta `limite` productos similares
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 10
+                    items: { $ref: '#/components/schemas/Producto' }
+        '400':
+          description: productoId o limite inválidos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: El producto no está en el índice
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: Modo degradado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /v1/sugerencias:
+    get:
+      summary: Autocompletado desde el tercer carácter
+      operationId: sugerir
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Títulos sugeridos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sugerencias]
+                properties:
+                  sugerencias:
+                    type: array
+                    maxItems: 8
+                    items: { type: string }
+components:
+  schemas:
+    Producto:
+      type: object
+      description: Documento del índice (sin el vector de embedding)
+      required:
+        [productoId, vendedorId, titulo, descripcion, precio, estado, unidadesVendidas, version]
+      properties:
+        productoId: { type: string, format: uuid }
+        vendedorId: { type: string, format: uuid }
+        categoriaId: { type: [string, 'null'] }
+        titulo: { type: string }
+        descripcion: { type: string }
+        precio: { type: number, description: Precio del índice; el vigente lo da precios-stock }
+        estado: { type: string, enum: [disponible, agotado, no_disponible] }
+        unidadesVendidas: { type: integer }
+        version: { type: integer }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        modo: { type: string, enum: [degradado] }

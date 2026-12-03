@@ -1,0 +1,4 @@
+# Generado por scripts/publicar-imagenes.sh (digests de la última publicación manual)
+imagenes.auto.tfvars.json
+# Planes guardados
+*.tfplan

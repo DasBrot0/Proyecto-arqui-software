@@ -58,11 +58,15 @@ jobs:
         workspace:
           - '@qhatu/svc-pedidos'
           - '@qhatu/svc-notificaciones'
+          - '@qhatu/notificaciones-ambassador'
           - '@qhatu/svc-vendedores'
           - '@qhatu/svc-catalogo'
           - '@qhatu/svc-busqueda'
           - '@qhatu/svc-logistica'
           - '@qhatu/svc-pagos'
+          - '@qhatu/svc-asistente'
+          - '@qhatu/catalogo-mcp'
+          - '@qhatu/svc-tiempo-real'
           - '@qhatu/web-qhatu'
           - '@qhatu/backoffice'
     steps:
@@ -76,5 +80,5 @@ jobs:
       # En svc-catalogo incluye el umbral de cobertura de 80% (vitest.config.ts)
       - run: npm test --if-present -w ${{ matrix.workspace }}
 
-# El despliegue (imagen en ECR + CodeDeploy blue/green con OIDC hacia AWS)
-# se agregará después como un workflow aparte.
+# Hadolint, build y Trivy de cada imagen: seguridad-contenedores.yml.
+# El despliegue (imagen en ECR + CodeDeploy blue/green con OIDC hacia AWS) va en un workflow aparte.
