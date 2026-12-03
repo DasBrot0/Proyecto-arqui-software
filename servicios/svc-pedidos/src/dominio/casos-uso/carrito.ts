@@ -1,5 +1,11 @@
+import { aCentimos, aSoles } from '../dinero';
 import { SolicitudInvalidaError } from '../errores';
-import type { CatalogoPreciosStock, ItemCarrito, RepositorioCarrito } from '../puertos';
+import type {
+  CatalogoPreciosStock,
+  CotizadorEnvios,
+  ItemCarrito,
+  RepositorioCarrito,
+} from '../puertos';
 
 export const MAXIMO_ITEMS_CARRITO = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,6 +28,8 @@ export function validarCantidad(cantidad: unknown): number {
 
 export interface GrupoVendedor {
   vendedorId: string;
+  subtotal: string;
+  envio?: string;
   items: (ItemCarrito & { precio: string; estado: string })[];
 }
 
@@ -30,6 +38,8 @@ export class CasosUsoCarrito {
   constructor(
     private readonly carritos: RepositorioCarrito,
     private readonly catalogo: CatalogoPreciosStock,
+    private readonly cotizador?: CotizadorEnvios,
+    private readonly distritoOrigen = 'Lima',
   ) {}
 
   async poner(compradorId: string, productoId: string, cantidad: unknown): Promise<void> {
@@ -46,6 +56,7 @@ export class CasosUsoCarrito {
   }
 
   quitar(compradorId: string, productoId: string): Promise<void> {
+    validarProductoId(productoId);
     return this.carritos.quitar(compradorId, productoId);
   }
 
@@ -54,7 +65,10 @@ export class CasosUsoCarrito {
   }
 
   // Muestra el carrito con el precio vigente del catálogo, agrupado por vendedor.
-  async ver(compradorId: string): Promise<{ grupos: GrupoVendedor[]; items: ItemCarrito[] }> {
+  async ver(
+    compradorId: string,
+    distritoDestino?: string,
+  ): Promise<{ grupos: GrupoVendedor[]; items: ItemCarrito[] }> {
     const items = await this.carritos.obtener(compradorId);
     if (items.length === 0) return { grupos: [], items };
     const precios = await this.catalogo.consultar(items.map((i) => i.productoId));
@@ -63,9 +77,23 @@ export class CasosUsoCarrito {
       const p = precios.find((x) => x.productoId === item.productoId);
       if (!p) continue;
       const vendedorId = p.vendedorId ?? 'desconocido';
-      const grupo = grupos.get(vendedorId) ?? { vendedorId, items: [] };
+      const grupo = grupos.get(vendedorId) ?? { vendedorId, subtotal: '0.00', items: [] };
       grupo.items.push({ ...item, precio: p.precio, estado: p.estado });
+      grupo.subtotal = aSoles(aCentimos(grupo.subtotal) + aCentimos(p.precio) * item.cantidad);
       grupos.set(vendedorId, grupo);
+    }
+    const cotizador = this.cotizador;
+    if (distritoDestino && cotizador) {
+      await Promise.all(
+        [...grupos.values()].map(async (grupo) => {
+          const cotizacion = await cotizador.cotizar(
+            this.distritoOrigen,
+            distritoDestino,
+            grupo.items.map(({ productoId, cantidad }) => ({ productoId, cantidad })),
+          );
+          grupo.envio = aSoles(cotizacion.costoCentimos);
+        }),
+      );
     }
     return { grupos: [...grupos.values()], items };
   }

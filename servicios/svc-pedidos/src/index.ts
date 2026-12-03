@@ -37,13 +37,14 @@ async function main() {
   const catalogo = new ClienteCatalogo(config.catalogoUrl);
 
   const saga = new SagaCompra(uow, maquina);
+  const cotizador = new ClienteLogistica(
+    config.logisticaUrl,
+    config.tarifasRespaldo,
+    config.tarifaRespaldoPorDefecto,
+  );
   const checkout = new Checkout({
     catalogo,
-    cotizador: new ClienteLogistica(
-      config.logisticaUrl,
-      config.tarifasRespaldo,
-      config.tarifaRespaldoPorDefecto,
-    ),
+    cotizador,
     cobros: new ClientePagos(config.pagosUrl),
     carritos,
     pedidos,
@@ -55,9 +56,13 @@ async function main() {
   await new PublicadorOutbox(pool, await conexion.createConfirmChannel()).iniciar();
   await iniciarConsumidores(await conexion.createChannel(), saga, validador);
 
-  crearApp({ carrito: new CasosUsoCarrito(carritos, catalogo), checkout, saga, pedidos }).listen(
-    config.puerto,
-    () => log('info', `svc-pedidos escuchando en el puerto ${config.puerto}`),
+  crearApp({
+    carrito: new CasosUsoCarrito(carritos, catalogo, cotizador, config.distritoOrigen),
+    checkout,
+    saga,
+    pedidos,
+  }).listen(config.puerto, () =>
+    log('info', `svc-pedidos escuchando en el puerto ${config.puerto}`),
   );
 }
 
