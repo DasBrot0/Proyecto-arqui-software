@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 export function useConsulta<T>(cargar: () => Promise<T>, dependencias: unknown[]) {
   const [datos, setDatos] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [falla, setFalla] = useState<Error | null>(null);
   const [cargando, setCargando] = useState(true);
 
   const ejecutar = useCallback(cargar, dependencias);
@@ -11,13 +12,17 @@ export function useConsulta<T>(cargar: () => Promise<T>, dependencias: unknown[]
   const recargar = useCallback(() => {
     setCargando(true);
     setError(null);
+    setFalla(null);
     ejecutar()
       .then(setDatos)
-      .catch((e: Error) => setError(e.message))
+      .catch((e: Error) => {
+        setError(e.message);
+        setFalla(e);
+      })
       .finally(() => setCargando(false));
   }, [ejecutar]);
 
   useEffect(recargar, [recargar]);
 
-  return { datos, error, cargando, recargar };
+  return { datos, error, falla, cargando, recargar };
 }
