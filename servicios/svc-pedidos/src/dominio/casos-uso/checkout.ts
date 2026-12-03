@@ -66,6 +66,8 @@ function validarSolicitud(s: SolicitudCheckout): void {
 // Checkout (RF-PED-03 a RF-PED-05, ADR-PED-02): recalcula el precio con el Catálogo sin aceptar
 // el precio del cliente, cotiza el envío por subpedido, crea el pedido con un subpedido por
 // vendedor e inicia el cobro con Idempotency-Key = pedidoId. El resultado llega por eventos.
+// ESC-PED-05 (Seguridad) · ADR-TAC-PED-05 (verificar integridad de mensajes) · DEC-42 (9.5,
+// iteración 5): el monto se recalcula con el Catálogo y una diferencia se rechaza con 409.
 export class Checkout {
   constructor(private readonly d: DependenciasCheckout) {}
 

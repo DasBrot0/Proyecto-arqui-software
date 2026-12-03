@@ -1,6 +1,7 @@
 import { ErrorProveedor } from '../dominio/mensaje';
 
 // Políticas de resiliencia que el ambassador aplica a cada llamada saliente.
+// ESC-PED-02 · patrón Ambassador (8.1) · DEC-36: timeout, reintentos, límite de tasa, idempotencia.
 
 export function conTimeout<T>(promesa: Promise<T>, ms: number): Promise<T> {
   let temporizador: NodeJS.Timeout | undefined;
