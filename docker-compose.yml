@@ -36,7 +36,7 @@ services:
       POSTGRES_PASSWORD: qhatu
       POSTGRES_DB: postgres
     ports:
-      - '5432:5432'
+      - '${POSTGRES_PUERTO:-5432}:5432'
     volumes:
       - postgres-datos:/var/lib/postgresql/data
       # Crea una base lógica por módulo la primera vez que se inicializa el volumen
@@ -52,6 +52,12 @@ services:
     ports:
       - '6379:6379'
 
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   rabbitmq:
     image: rabbitmq:3-management
     environment:
@@ -66,6 +72,69 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  svc-pedidos:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: servicios/svc-pedidos/Dockerfile
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/pedidos
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://qhatu:qhatu@rabbitmq:5672
+      CATALOGO_URL: ${CATALOGO_URL:-http://host.docker.internal:3000}
+      LOGISTICA_URL: ${LOGISTICA_URL:-http://host.docker.internal:3004}
+      PAGOS_URL: ${PAGOS_URL:-http://host.docker.internal:3005}
+    ports: ['127.0.0.1:3002:3000']
+
+  preparar-notificaciones:
+    profiles: [app]
+    image: postgres:16
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      PGPASSWORD: qhatu
+      NOTIFICACIONES_DB_PASSWORD: ${NOTIFICACIONES_DB_PASSWORD:-worker-local}
+    volumes:
+      - ./infra/local/postgres/preparar-notificaciones.sql:/init.sql:ro
+    command: [psql, -h, postgres, -U, qhatu, -d, pedidos, -f, /init.sql]
+
+  svc-notificaciones:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: servicios/svc-notificaciones/Dockerfile
+    depends_on:
+      preparar-notificaciones: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
+    environment:
+      DATABASE_URL: postgres://qhatu_notificaciones:${NOTIFICACIONES_DB_PASSWORD:-worker-local}@postgres:5432/pedidos
+      RABBITMQ_URL: amqp://qhatu:qhatu@rabbitmq:5672
+      PEDIDOS_URL: http://svc-pedidos:3000
+      AMBASSADOR_URL: http://localhost:9100
+      NODE_OPTIONS: --dns-result-order=ipv4first
+
+  notificaciones-ambassador:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: servicios/notificaciones-ambassador/Dockerfile
+    network_mode: service:svc-notificaciones
+    environment:
+      PORT: '9100'
+      WHATSAPP_MODO: simulado
+      CORREO_MODO: simulado
+      SIMULADO_PORCENTAJE_FALLAS: ${AMBASSADOR_PORCENTAJE_FALLAS:-0}
 
   opensearch:
     image: opensearchproject/opensearch:2

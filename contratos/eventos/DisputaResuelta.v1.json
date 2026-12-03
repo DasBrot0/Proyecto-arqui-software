@@ -4,15 +4,7 @@
   "title": "DisputaResuelta",
   "description": "Evento DisputaResuelta (versión 1). Productor: svc-vendedores.",
   "type": "object",
-  "required": [
-    "eventId",
-    "tipo",
-    "version",
-    "ocurridoEn",
-    "productor",
-    "correlationId",
-    "datos"
-  ],
+  "required": ["eventId", "tipo", "version", "ocurridoEn", "productor", "correlationId", "datos"],
   "additionalProperties": false,
   "properties": {
     "eventId": {
@@ -39,12 +31,7 @@
     },
     "datos": {
       "type": "object",
-      "required": [
-        "disputaId",
-        "subpedidoId",
-        "vendedorId",
-        "resolucion"
-      ],
+      "required": ["disputaId", "subpedidoId", "vendedorId", "resolucion"],
       "additionalProperties": false,
       "properties": {
         "disputaId": {
@@ -55,16 +42,22 @@
           "type": "string",
           "format": "uuid"
         },
+        "pedidoId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Opcional. Pedido del subpedido (svc-notificaciones busca el contacto del comprador por pedido), como en DisputaAbierta"
+        },
         "vendedorId": {
           "type": "string",
           "format": "uuid"
         },
+        "compradorId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Opcional. Comprador que abrió la disputa, para que svc-tiempo-real le avise en vivo"
+        },
         "resolucion": {
-          "enum": [
-            "a_favor_comprador",
-            "a_favor_vendedor",
-            "parcial"
-          ]
+          "enum": ["a_favor_comprador", "a_favor_vendedor", "parcial"]
         },
         "montoReembolso": {
           "type": "string",

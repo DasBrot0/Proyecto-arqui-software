@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qhatu.pe/contratos/eventos/ReembolsoEmitido.v1.json",
+  "title": "ReembolsoEmitido",
+  "description": "Evento ReembolsoEmitido (versión 1). Productor: svc-pagos. Se publica cuando la transacción compensatoria devuelve el dinero de un subpedido al comprador (pedido cancelado tras el pago o disputa a favor del comprador).",
+  "type": "object",
+  "required": ["eventId", "tipo", "version", "ocurridoEn", "productor", "correlationId", "datos"],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del evento (idempotencia del consumidor)"
+    },
+    "tipo": {
+      "const": "ReembolsoEmitido"
+    },
+    "version": {
+      "const": 1
+    },
+    "ocurridoEn": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "productor": {
+      "const": "svc-pagos"
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Identificador que enlaza todos los eventos de una misma operación"
+    },
+    "datos": {
+      "type": "object",
+      "required": [
+        "reembolsoId",
+        "pedidoId",
+        "subpedidoId",
+        "monto",
+        "moneda",
+        "motivo",
+        "emitidoEn"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reembolsoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "pedidoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "subpedidoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "monto": {
+          "type": "string",
+          "pattern": "^\\d+(\\.\\d{1,2})?$",
+          "description": "Monto decimal como cadena"
+        },
+        "moneda": {
+          "const": "PEN"
+        },
+        "motivo": {
+          "enum": ["pedido_cancelado", "disputa_a_favor_comprador", "disputa_parcial"]
+        },
+        "ajusteLiquidacion": {
+          "type": "boolean",
+          "description": "true si el subpedido ya se había liquidado y el monto se descuenta en la siguiente liquidación"
+        },
+        "emitidoEn": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}
