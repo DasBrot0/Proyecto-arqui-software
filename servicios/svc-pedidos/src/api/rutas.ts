@@ -62,10 +62,25 @@ export interface DependenciasApi {
 export function rutasPedidos(d: DependenciasApi): Router {
   const router = Router();
   router.use(requiereUsuario);
+  router.use((req, res, next) => {
+    const rolEsperado = req.path.startsWith('/vendedor/') ? 'vendedor' : 'comprador';
+    if (req.header('x-rol')?.toLowerCase() !== rolEsperado) {
+      res.status(403).json({ error: 'Rol no autorizado' });
+      return;
+    }
+    next();
+  });
 
   // Carrito (RF-PED-01, RF-PED-02)
-  router.get('/carrito', async (_req, res) => {
-    res.json(await d.carrito.ver(res.locals.usuarioId));
+  router.get('/carrito', async (req, res) => {
+    const distrito = req.query.distrito;
+    if (distrito !== undefined && (typeof distrito !== 'string' || !distrito.trim()))
+      throw new SolicitudInvalidaError('Distrito inválido');
+    res.json(await d.carrito.ver(res.locals.usuarioId, distrito));
+  });
+  router.put('/carrito', async (req, res) => {
+    await d.carrito.poner(res.locals.usuarioId, req.body?.productoId, req.body?.cantidad);
+    res.status(204).end();
   });
   router.put('/carrito/items/:productoId', async (req, res) => {
     await d.carrito.poner(res.locals.usuarioId, req.params.productoId, req.body?.cantidad);
