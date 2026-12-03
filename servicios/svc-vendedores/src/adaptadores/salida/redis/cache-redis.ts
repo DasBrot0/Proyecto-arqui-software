@@ -4,6 +4,7 @@ import type { CachePerfiles } from '../../../dominio/puertos';
 import { log } from '../../../observabilidad/log';
 import { registro } from '../../../observabilidad/metricas';
 
+// ESC-VEN-03 (rendimiento) y degradación si Redis cae: el perfil sigue saliendo de PostgreSQL.
 // Adaptador de caché del perfil sobre Redis (ElastiCache, ADR-TAC-VEN-03). Nunca lanza: si Redis no responde
 // en 50 ms o falla, se registra y se devuelve null para que el caso de uso lea de PostgreSQL.
 export const TIMEOUT_REDIS_MS = 50;

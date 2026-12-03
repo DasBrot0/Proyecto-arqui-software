@@ -49,7 +49,8 @@ async function main() {
   await new PublicadorOutbox(pool, canalPublicacion, config.intervaloOutboxMs).iniciar();
   await consumirEntregas(await conexion.createChannel(), validador, resenas);
 
-  // Verificación de identidad asíncrona con reintentos (ADR-VEN-02, ADR-TAC-VEN-01)
+  // Verificación de identidad asíncrona con reintentos (ESC-VEN-01; ADR-VEN-02, ADR-TAC-VEN-01).
+  // En la demo: tarea periódica (INTERVALO_VERIFICACION_MS, 5 s); la cola RabbitMQ es mejora.
   setInterval(() => {
     vendedores
       .verificarPendientes()
