@@ -297,7 +297,7 @@ Táctica (ADR-TAC-PAG-04): lotes de 500 vendedores, cada lote en su propia trans
 
 ### 7.6 Logística — `svc-logistica` / `logistica-importador` (módulo 4, SANTIN)
 
-Se presentan 4 escenarios. Antes: `docker compose up -d --build svc-logistica` (toma los cambios del módulo). Variables útiles:
+Se presentan 5 escenarios (ESC-LOG-01, 05, 07, 08 y ESC-STRANGLER-01). Antes: `docker compose up -d --build svc-logistica` (toma los cambios del módulo). Variables útiles:
 
 ```bash
 COORD='-H X-Usuario-Id:cccccccc-cccc-4ccc-8ccc-cccccccccccc -H X-Rol:coordinador'
@@ -624,7 +624,7 @@ AMBASSADOR_PORCENTAJE_FALLAS=0 docker compose up -d notificaciones-ambassador
 # esperar el siguiente reintento (de 30 s a 5 min según el intento) y repetir la consulta: ENVIADO
 ```
 
-Qué observar: el checkout no se bloquea, los envíos pasan de `FALLIDO` a `ENVIADO` sin duplicarse y `notificaciones.transaccional.dlq` queda vacía. Medición: tiempo entre restablecer el proveedor y la fila `ENVIADO` (columna `creado_en`), acotado por la espera de la cola en curso (máximo 5 min). Es una medición local del mecanismo, no del «99% en 15 min» con tráfico real. Los 48 intentos (unas 4 h) y la alarma SNS no se muestran en vivo: los cubren la prueba automatizada y el contador `notificaciones_dlq_total`.
+Qué observar: el checkout no se bloquea, los envíos pasan de `FALLIDO` a `ENVIADO` sin duplicarse y `notificaciones.transaccional.dlq` queda vacía. Medición: tiempo entre restablecer el proveedor y la fila `ENVIADO` (columna `creado_en`), acotado por la espera de la cola en curso (máximo 5 min). Es una medición local del mecanismo, no del «99% en 15 min» con tráfico real. Los 48 intentos (unas 3.7 h) y la alarma SNS no se muestran en vivo: los cubren la prueba automatizada y el contador `notificaciones_dlq_total`.
 
 ### 10.3 ESC-PED-05 (Seguridad): precio manipulado en el checkout
 
