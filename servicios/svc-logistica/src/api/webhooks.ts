@@ -78,6 +78,7 @@ export interface OpcionesReceptor {
   reloj?: () => number; // ms
 }
 
+// ESC-LOG-05 (seguridad) y ESC-LOG-08 (interoperabilidad), DEC-26 de la iteración 3 (9.4.3).
 // Receptor de webhooks (ADR-LOG-02 + ADR-TAC-LOG-05): verifica firma y marca de tiempo con el
 // cuerpo crudo, deja la notificación en la cola durable `logistica.estados-courier` y responde
 // 202 sin procesarla; el Consumidor de estados la aplica. Los rechazos se registran con su motivo.

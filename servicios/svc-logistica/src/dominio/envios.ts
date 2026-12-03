@@ -85,6 +85,7 @@ export class ServicioEnvios {
     return this.asignar(envio);
   }
 
+  // Reconfiguración de ADR-TAC-LOG-01 (DEC-31): reasignar a otro courier con cobertura.
   // Asignación (ESC-LOG-01): prueba los couriers con cobertura de menor a mayor costo; si uno
   // no responde (o su interruptor está abierto) pasa al siguiente. Si ninguno responde, el envío
   // queda CREADO y la tarea de reintento lo vuelve a intentar.
@@ -203,6 +204,7 @@ export class ServicioEnvios {
 
   // Mismo caso de uso para webhooks e importador: estado + historial + outbox en una transacción.
   // Al llegar a ENTREGADO con evidencia se escribe EntregaConfirmada (ADR-LOG-02).
+  // ESC-LOG-08: estado, historial y outbox en la misma transacción (DEC-30, ADR-TAC-LOG-08).
   async aplicarEstado(
     entrada: EstadoNormalizado,
     idNotificacion?: string,
@@ -277,6 +279,7 @@ export class ServicioEnvios {
   }
 
   // Strangler Fig: activar la API de un courier (o volver a archivo) es cambiar su marca
+  // (ESC-STRANGLER-01, DEC-29): el flag modo_integracion de la tabla courier (ADR-LOG-03)
   async cambiarModoIntegracion(courierId: string, modo: unknown) {
     if (modo !== 'ARCHIVO' && modo !== 'API') {
       throw new SolicitudInvalidaError('modoIntegracion debe ser ARCHIVO o API');

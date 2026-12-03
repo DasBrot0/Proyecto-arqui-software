@@ -2,6 +2,7 @@ import { exigirTexto, SolicitudInvalidaError } from '../../../dominio/errores';
 import { leerEvidencia, leerFecha } from '../../../dominio/envios';
 import type { NotificacionCourier } from '../../../dominio/puertos';
 
+// ESC-LOG-07 (interoperabilidad), DEC-24 de la iteración 3 (9.4.3).
 // Lectores del webhook de cada courier (ADR-TAC-LOG-07: adaptar la interfaz). Cada courier envía
 // su propio JSON; su adaptador lo convierte en una NotificacionCourier. El estado sigue en el
 // vocabulario del courier: la traducción al modelo común la hace la tabla equivalencia_estado.
