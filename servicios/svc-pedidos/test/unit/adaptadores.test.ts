@@ -17,17 +17,27 @@ describe('CarritoRedis', () => {
     const hash: Record<string, string> = {};
     const redis = {
       hgetall: vi.fn(async () => hash),
-      hset: vi.fn(async (_k: string, campo: string, valor: string) => {
-        hash[campo] = valor;
-        return 1;
-      }),
+      eval: vi.fn(
+        async (_script: string, _numClaves: number, _k: string, campo: string, valor: number) => {
+          hash[campo] = String(valor);
+          return 1;
+        },
+      ),
       hdel: vi.fn(async () => 1),
       del: vi.fn(async () => 1),
       expire: vi.fn(async () => 1),
     };
     const carrito = new CarritoRedis(redis as never);
     await carrito.poner(COMPRADOR, PROD_1, 3);
-    expect(redis.hset).toHaveBeenCalledWith(PREFIJO_CARRITO + COMPRADOR, PROD_1, '3');
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
+      PREFIJO_CARRITO + COMPRADOR,
+      PROD_1,
+      3,
+      50,
+      2592000,
+    );
     expect(await carrito.obtener(COMPRADOR)).toEqual([{ productoId: PROD_1, cantidad: 3 }]);
     await carrito.quitar(COMPRADOR, PROD_1);
     await carrito.vaciar(COMPRADOR);

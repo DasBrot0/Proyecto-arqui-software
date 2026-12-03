@@ -1,3 +1,5 @@
+import { MAXIMO_ITEMS_CARRITO } from '../../../dominio/casos-uso/carrito';
+import { SolicitudInvalidaError } from '../../../dominio/errores';
 import type Redis from 'ioredis';
 import type { ItemCarrito, RepositorioCarrito } from '../../../dominio/puertos';
 
@@ -6,7 +8,7 @@ import type { ItemCarrito, RepositorioCarrito } from '../../../dominio/puertos';
 export const PREFIJO_CARRITO = 'ped:carrito:';
 export const TTL_CARRITO_SEGUNDOS = 30 * 24 * 3600;
 
-type ClienteRedis = Pick<Redis, 'hgetall' | 'hset' | 'hdel' | 'del' | 'expire'>;
+type ClienteRedis = Pick<Redis, 'hgetall' | 'eval' | 'hdel' | 'del'>;
 
 export class CarritoRedis implements RepositorioCarrito {
   constructor(private readonly redis: ClienteRedis) {}
@@ -24,8 +26,20 @@ export class CarritoRedis implements RepositorioCarrito {
   }
 
   async poner(compradorId: string, productoId: string, cantidad: number): Promise<void> {
-    await this.redis.hset(this.clave(compradorId), productoId, String(cantidad));
-    await this.redis.expire(this.clave(compradorId), TTL_CARRITO_SEGUNDOS);
+    const guardado = await this.redis.eval(
+      `if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 0 and redis.call('HLEN', KEYS[1]) >= tonumber(ARGV[3]) then return 0 end
+       redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+       redis.call('EXPIRE', KEYS[1], ARGV[4])
+       return 1`,
+      1,
+      this.clave(compradorId),
+      productoId,
+      cantidad,
+      MAXIMO_ITEMS_CARRITO,
+      TTL_CARRITO_SEGUNDOS,
+    );
+    if (guardado !== 1)
+      throw new SolicitudInvalidaError('Se alcanzó el límite de productos del carrito');
   }
 
   async quitar(compradorId: string, productoId: string): Promise<void> {
