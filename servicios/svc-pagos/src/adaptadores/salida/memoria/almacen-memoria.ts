@@ -103,7 +103,9 @@ export class AlmacenPagosMemoria implements UnidadDeTrabajo {
         pendientes: async (antesDe, limite) =>
           copia(
             [...e().cobros.values()]
-              .filter((c) => c.estado === 'pendiente' && c.creadoEn <= antesDe)
+              .filter(
+                (c) => c.estado === 'pendiente' && c.creadoEn <= antesDe && !c.revisionManualDesde,
+              )
               .slice(0, limite),
           ),
         confirmadosEntre: async (desde, hasta) =>

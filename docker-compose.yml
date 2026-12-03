@@ -302,6 +302,10 @@ services:
       PASARELA_SECRETO_WEBHOOK: solo-desarrollo-webhook
       PASARELA_SIMULADA_RESULTADO: ${PASARELA_SIMULADA_RESULTADO:-aprobado}
       PASARELA_SIMULADA_WEBHOOK_URL: http://localhost:3000/v1/webhooks/pasarela
+      # ESC-PAG-01: >10000 simula que la pasarela cobra pero no responde a tiempo
+      PASARELA_SIMULADA_RETRASO_COBRO_MS: ${PASARELA_SIMULADA_RETRASO_COBRO_MS:-0}
+      # ESC-PAG-01: revisión manual a los 5 min (bajar a 60000 para la demo)
+      COBRO_TIEMPO_MAXIMO_VERIFICACION_MS: ${COBRO_TIEMPO_MAXIMO_VERIFICACION_MS:-300000}
       DIAS_PERIODO_RECLAMO: '7'
     depends_on: *depende-infra
     ports:

@@ -1,4 +1,13 @@
-import type { EstadoPasarela, PasarelaPagos, ResultadoReporte } from '../../../dominio/puertos';
+import type {
+  ConsultaCobro,
+  EstadoConsultado,
+  EstadoPasarela,
+  NotificacionWebhook,
+  PasarelaPagos,
+  ResultadoReporte,
+  ResultadoWebhook,
+} from '../../../dominio/puertos';
+import { verificarXSignature } from './x-signature';
 
 // Adaptador de Mercado Pago detrás del puerto PasarelaPagos (ADR-PAG-01). Esqueleto opcional: se
 // activa con PASARELA_ADAPTADOR=mercadopago y MERCADOPAGO_ACCESS_TOKEN (leído de Secrets Manager en
@@ -26,6 +35,7 @@ export class PasarelaMercadoPago implements PasarelaPagos {
     private readonly accessToken: string,
     private readonly urlBase = 'https://api.mercadopago.com',
     private readonly fetchFn: Fetch = fetch,
+    private readonly secretoWebhook = '',
   ) {}
 
   private async llamar<T>(ruta: string, init: RequestInit = {}): Promise<T> {
@@ -73,11 +83,14 @@ export class PasarelaMercadoPago implements PasarelaPagos {
     return r.results[0];
   }
 
-  async consultarEstado(referencia: string) {
+  // Solo lectura: busca el pago por external_reference (= pedidoId), haya o no referencia.
+  async consultarEstado(c: ConsultaCobro): Promise<EstadoConsultado> {
+    const referencia = c.referencia ?? c.pedidoId;
     const pago = await this.buscarPago(referencia);
-    if (!pago) return { estado: 'pendiente' as const };
+    if (!pago) return { estado: 'inexistente' };
     return {
       estado: traducirEstado(pago.status),
+      referencia,
       montoCentimos: Math.round(pago.transaction_amount * 100),
       motivo: pago.status_detail,
     };
@@ -92,6 +105,28 @@ export class PasarelaMercadoPago implements PasarelaPagos {
       body: JSON.stringify({ amount: s.montoCentimos / 100 }),
     });
     return { reembolsoId: String(r.id) };
+  }
+
+  // Webhook de Mercado Pago: cuerpo `{ data: { id } }` y firma `x-signature` sobre el id del pago;
+  // luego se lee el pago para obtener la referencia del dominio (external_reference).
+  async verificarWebhook(n: NotificacionWebhook): Promise<ResultadoWebhook> {
+    let id: unknown;
+    try {
+      id = (JSON.parse(n.cuerpo.toString('utf8')) as { data?: { id?: unknown } })?.data?.id;
+    } catch {
+      return { valida: false, motivo: 'formato' };
+    }
+    if (id === undefined || id === null || id === '') return { valida: false, motivo: 'formato' };
+    const r = verificarXSignature({
+      id: String(id),
+      cabeceraFirma: n.cabeceras['x-signature'],
+      requestId: n.cabeceras['x-request-id'],
+      secreto: this.secretoWebhook,
+      ahora: n.ahora,
+    });
+    if (!r.valida) return r;
+    const pago = await this.llamar<PagoMp>(`/v1/payments/${encodeURIComponent(String(id))}`);
+    return { valida: true, referencia: pago.external_reference };
   }
 
   async obtenerReporte(desde: Date, hasta: Date): Promise<ResultadoReporte[]> {

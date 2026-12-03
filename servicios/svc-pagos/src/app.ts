@@ -17,7 +17,6 @@ export interface DependenciasApp {
   uow: UnidadDeTrabajo;
   iniciarCobro: IniciarCobro;
   confirmarPago: ConfirmarPago;
-  secretoWebhook: string;
 }
 
 export function crearApp(deps: DependenciasApp) {
@@ -28,7 +27,7 @@ export function crearApp(deps: DependenciasApp) {
     res.type(registro.contentType).send(await registro.metrics());
   });
   // El webhook necesita el cuerpo crudo para verificar la firma: va antes de express.json()
-  app.use('/v1/webhooks', rutasWebhooks(deps.confirmarPago, deps.secretoWebhook));
+  app.use('/v1/webhooks', rutasWebhooks(deps.confirmarPago));
   app.use(express.json());
   app.use('/v1', rutasCobros(deps.iniciarCobro, deps.uow));
 
@@ -38,7 +37,7 @@ export function crearApp(deps: DependenciasApp) {
       return;
     }
     if (err instanceof FirmaInvalidaError) {
-      res.status(401).json({ error: err.message });
+      res.status(401).json({ error: 'Firma inválida', motivo: err.message });
       return;
     }
     if (err instanceof NoEncontradoError) {

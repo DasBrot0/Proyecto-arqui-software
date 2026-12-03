@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { agregarItems, validarSolicitudCobro } from '../../src/dominio/casos-uso/cobros';
 import { aCentimos, aMonto, calcularComision } from '../../src/dominio/dinero';
 import { SolicitudInvalidaError } from '../../src/dominio/errores';
-import { firmaValida, firmarCuerpo } from '../../src/dominio/firma-webhook';
 import { AsientoDescuadradoError, crearAsiento } from '../../src/dominio/libro-mayor';
 import { cuerpoCobro, PEDIDO, PROD_1, PROD_2 } from '../utilidades';
 
@@ -46,22 +45,6 @@ describe('libro mayor', () => {
     expect(() => crearAsiento('REEMBOLSO', 'x', [{ cuenta: 'a', montoCentimos: 0 }])).toThrow(
       AsientoDescuadradoError,
     );
-  });
-});
-
-describe('firma del webhook', () => {
-  it('valida la firma HMAC-SHA256 con o sin prefijo', () => {
-    const firma = firmarCuerpo('{"a":1}', 'clave');
-    expect(firmaValida(Buffer.from('{"a":1}'), firma, 'clave')).toBe(true);
-    expect(firmaValida('{"a":1}', `sha256=${firma}`, 'clave')).toBe(true);
-  });
-
-  it('rechaza firmas alteradas, ausentes o sin secreto configurado', () => {
-    const firma = firmarCuerpo('{"a":1}', 'clave');
-    expect(firmaValida('{"a":2}', firma, 'clave')).toBe(false);
-    expect(firmaValida('{"a":1}', undefined, 'clave')).toBe(false);
-    expect(firmaValida('{"a":1}', firma, '')).toBe(false);
-    expect(firmaValida('{"a":1}', 'abc', 'clave')).toBe(false);
   });
 });
 

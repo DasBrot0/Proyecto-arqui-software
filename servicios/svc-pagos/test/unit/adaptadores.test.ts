@@ -7,7 +7,7 @@ import {
 import { PasarelaSimulada } from '../../src/adaptadores/salida/pasarela/pasarela-simulada';
 import { crearPasarela } from '../../src/composicion';
 import { leerConfiguracion } from '../../src/config';
-import { firmaValida } from '../../src/dominio/firma-webhook';
+import { verificarXSignature } from '../../src/adaptadores/salida/pasarela/x-signature';
 import { crearEntorno, disputaResuelta, entrega, pedidoPagado, SUB_A } from '../utilidades';
 
 describe('configuración y selección de la pasarela', () => {
@@ -64,7 +64,9 @@ describe('PasarelaMercadoPago (capa anticorrupción)', () => {
         idempotencyKey: 'p',
       }),
     ).toEqual({ referencia: 'p', urlPago: 'https://mp/pagar' });
-    expect(await mp.consultarEstado('p')).toMatchObject({
+    expect(
+      await mp.consultarEstado({ referencia: 'p', pedidoId: 'p', idempotencyKey: 'p' }),
+    ).toMatchObject({
       estado: 'aprobado',
       montoCentimos: 15000,
     });
@@ -80,7 +82,9 @@ describe('PasarelaMercadoPago (capa anticorrupción)', () => {
   it('propaga los errores HTTP del proveedor', async () => {
     const fetchFalso = (async () => ({ ok: false, status: 500 }) as Response) as typeof fetch;
     const mp = new PasarelaMercadoPago('token', 'https://mp', fetchFalso);
-    await expect(mp.consultarEstado('p')).rejects.toThrow('500');
+    await expect(
+      mp.consultarEstado({ referencia: 'p', pedidoId: 'p', idempotencyKey: 'p' }),
+    ).rejects.toThrow('500');
   });
 });
 
@@ -98,7 +102,15 @@ describe('PasarelaSimulada', () => {
     await p.crearCobro({ cobroId: 'c', pedidoId: 'p', montoCentimos: 1, idempotencyKey: 'k' });
     await vi.waitFor(() => expect(enviado).toHaveBeenCalledOnce());
     const [, init] = enviado.mock.calls[0];
-    expect(firmaValida(init.body, init.headers['x-firma'], 'clave')).toBe(true);
+    expect(
+      verificarXSignature({
+        id: 'sim-k',
+        cabeceraFirma: init.headers['x-signature'],
+        requestId: init.headers['x-request-id'],
+        secreto: 'clave',
+        ahora: new Date(),
+      }),
+    ).toEqual({ valida: true, referencia: 'sim-k' });
   });
 });
 

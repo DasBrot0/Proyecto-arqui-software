@@ -23,7 +23,15 @@ const duracion = new Histogram({
 
 export const webhooksRechazados = new Counter({
   name: 'pagos_webhooks_rechazados_total',
-  help: 'Webhooks de la pasarela rechazados por firma inválida (ESC-PAG-06)',
+  help: 'Webhooks de la pasarela rechazados por firma inválida o fuera de ventana (ESC-PAG-06)',
+  labelNames: ['motivo'] as const,
+  registers: [registro],
+});
+
+export const cobrosVerificacion = new Counter({
+  name: 'pagos_cobros_verificacion_total',
+  help: 'Cobros sin respuesta de la pasarela, resueltos por consulta o enviados a revisión manual (ESC-PAG-01)',
+  labelNames: ['resultado'] as const,
   registers: [registro],
 });
 
