@@ -36,10 +36,11 @@ interface FilaSubpedido {
   subtotal_centimos: string;
   envio_centimos: string;
   plazo_dias: number;
+  tarifa_respaldo: boolean;
 }
 
-const SQL_SUBPEDIDOS = `SELECT id, pedido_id, vendedor_id, estado, subtotal_centimos, envio_centimos, plazo_dias
-  FROM subpedido WHERE pedido_id = ANY($1::uuid[]) ORDER BY id`;
+const SQL_SUBPEDIDOS = `SELECT id, pedido_id, vendedor_id, estado, subtotal_centimos, envio_centimos, plazo_dias,
+  tarifa_respaldo FROM subpedido WHERE pedido_id = ANY($1::uuid[]) ORDER BY id`;
 const SQL_ITEMS = `SELECT subpedido_id, producto_id, cantidad, precio_unitario_centimos
   FROM item WHERE subpedido_id = ANY($1::uuid[]) ORDER BY id`;
 
@@ -70,8 +71,9 @@ export class RepositorioPedidosPg implements RepositorioPedidos {
     await this.registrarHistorial('pedido', p.id, null, p.estado, 'Checkout');
     for (const sp of p.subpedidos) {
       await this.db.query(
-        `INSERT INTO subpedido (id, pedido_id, vendedor_id, estado, subtotal_centimos, envio_centimos, plazo_dias)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        `INSERT INTO subpedido (id, pedido_id, vendedor_id, estado, subtotal_centimos, envio_centimos,
+           plazo_dias, tarifa_respaldo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [
           sp.id,
           p.id,
@@ -80,6 +82,7 @@ export class RepositorioPedidosPg implements RepositorioPedidos {
           sp.subtotalCentimos,
           sp.envioCentimos,
           sp.plazoDias,
+          sp.tarifaRespaldo ?? false,
         ],
       );
       await this.registrarHistorial('subpedido', sp.id, null, sp.estado, 'Checkout');
@@ -144,6 +147,7 @@ export class RepositorioPedidosPg implements RepositorioPedidos {
       subtotalCentimos: Number(f.subtotal_centimos),
       envioCentimos: Number(f.envio_centimos),
       plazoDias: f.plazo_dias,
+      tarifaRespaldo: f.tarifa_respaldo,
       items: items
         .filter((i) => i.subpedido_id === f.id)
         .map((i) => ({
@@ -181,7 +185,8 @@ export class RepositorioPedidosPg implements RepositorioPedidos {
 
   async listarSubpedidosDeVendedor(vendedorId: string): Promise<Subpedido[]> {
     const { rows } = await this.db.query<FilaSubpedido>(
-      `SELECT id, pedido_id, vendedor_id, estado, subtotal_centimos, envio_centimos, plazo_dias
+      `SELECT id, pedido_id, vendedor_id, estado, subtotal_centimos, envio_centimos, plazo_dias,
+         tarifa_respaldo
          FROM subpedido WHERE vendedor_id = $1 ORDER BY actualizado_en DESC LIMIT 100`,
       [vendedorId],
     );
@@ -190,7 +195,8 @@ export class RepositorioPedidosPg implements RepositorioPedidos {
 
   async obtenerSubpedido(id: string): Promise<Subpedido | null> {
     const { rows } = await this.db.query<FilaSubpedido>(
-      `SELECT id, pedido_id, vendedor_id, estado, subtotal_centimos, envio_centimos, plazo_dias
+      `SELECT id, pedido_id, vendedor_id, estado, subtotal_centimos, envio_centimos, plazo_dias,
+         tarifa_respaldo
          FROM subpedido WHERE id = $1`,
       [id],
     );

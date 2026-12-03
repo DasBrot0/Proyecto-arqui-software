@@ -289,3 +289,85 @@ La consulta 11 del mismo usuario en un minuto responde `429` (`asi:limite:{usuar
 - **`403 Rol no autorizado` al usar `svc-pedidos` directo en 3002:** agregar `-H 'X-Rol: comprador'` (o `vendedor` para `/v1/vendedor/*`), o usar el gateway local en 8080, que lo agrega.
 - **Puerto ocupado:** cambiar `POSTGRES_PUERTO`/`REDIS_PUERTO` en `.env` o detener el proceso que lo usa.
 - **Cambios en el código no se reflejan:** `docker compose up -d --build <servicio>`.
+
+## 10. Módulo 1 (ALMEYDA): Pedidos y Notificaciones
+
+Escenarios que se presentan, con su prueba automatizada y su demo local. Las pruebas de los escenarios corren sin Docker:
+
+```bash
+npm test -w @qhatu/svc-pedidos         # incluye test/escenarios/esc-ped-01-*.test.ts y esc-ped-05-*.test.ts
+npm test -w @qhatu/svc-notificaciones  # incluye el bloque «ESC-PED-02: reintentos con espera creciente»
+```
+
+Variables de los comandos: `C=99999999-9999-4999-8999-999999999999` (comprador demo) y `P=11111111-1111-4111-8111-111111111111` (chompa, S/ 59.90).
+
+### 10.1 ESC-PED-01 (Disponibilidad): Logística no responde en el checkout
+
+Código: `servicios/svc-pedidos/src/adaptadores/salida/rest/clientes-rest.ts` (`ClienteLogistica`: timeout de 800 ms y tarifa de respaldo tomada de `TARIFAS_RESPALDO`), `src/observabilidad/metricas.ts` (`pedidos_cotizacion_respaldo_total`) y `migraciones/003_tarifa_respaldo.sql` (marca `tarifa_respaldo` del subpedido). Prueba: `test/escenarios/esc-ped-01-tarifa-respaldo.test.ts` (con Logística colgada corta a los 800 ms; con Logística caída, 20 de 20 checkouts responden 201).
+
+```bash
+docker compose stop svc-logistica
+curl -s -X PUT localhost:8080/v1/carrito/items/$P -H 'content-type: application/json' -H "X-Usuario-Id: $C" -d '{"cantidad":1}'
+curl -s -w '\n%{http_code} %{time_total}s\n' -X POST localhost:8080/v1/pedidos -H 'content-type: application/json' \
+  -H "X-Usuario-Id: $C" -H "Idempotency-Key: respaldo-$(date +%s)" \
+  -d '{"direccionEntrega":{"distrito":"Surco","direccion":"Av. Primavera 1"},"contacto":{"correo":"c@example.com"}}'
+docker compose logs svc-pedidos | grep cotizacion_respaldo_usada | tail -1
+curl -s localhost:3002/metricas | grep pedidos_cotizacion_respaldo_total
+docker compose start svc-logistica
+```
+
+Qué observar: `201` con `"envio":"12.00"` (tarifa de Surco) y `"tarifaRespaldo":true` en el subpedido, el log `cotizacion_respaldo_usada` y el contador. Con Logística arriba, el mismo checkout devuelve `"tarifaRespaldo":false`. Medición: 0 checkouts bloqueados (cualitativa, válida en local). La «tasa de éxito de 99% en Cyber» no se valida en local. Con el contenedor detenido el error es inmediato (conexión rechazada); el corte a los 800 ms ante un Logística colgado lo demuestra la prueba automatizada.
+
+### 10.2 ESC-PED-02 (Disponibilidad): el proveedor de mensajería no está disponible (Ambassador + reintentos)
+
+Código: `servicios/notificaciones-ambassador/src/enviador.ts` y `src/resiliencia/politicas.ts` (reintentos, circuito y límite de tasa); `servicios/svc-notificaciones/src/adaptadores/entrada/consumidor-eventos.ts` (colas `notificaciones.reintento-30s/-1m/-2m/-4m/-5m`, 48 intentos y luego la DLQ; contador `notificaciones_dlq_total`); `src/dominio/notificador.ts` (registro del envío e idempotencia por `eventId:canal`). Pruebas: `svc-notificaciones/test/unit/mensajeria.test.ts` (bloque ESC-PED-02) y `notificaciones-ambassador/test/unit/resiliencia.test.ts`.
+
+1. Circuito del ambassador: comandos de la sección 7.3 (502, luego `503 circuito_abierto`, y `/salud` con `"correo":"abierto"`).
+2. 0 notificaciones perdidas:
+
+```bash
+AMBASSADOR_PORCENTAJE_FALLAS=100 docker compose up -d notificaciones-ambassador
+node infra/local/demo/compra-en-vivo.mjs        # el pedido llega a "pagado" aunque el proveedor esté caído
+docker compose exec postgres psql -U qhatu -d pedidos -c "select tipo,canal,estado,creado_en from notificaciones.envio order by id desc limit 6"   # FALLIDO
+# consola de RabbitMQ (http://localhost:15672): el mensaje espera en notificaciones.reintento-30s o -1m
+AMBASSADOR_PORCENTAJE_FALLAS=0 docker compose up -d notificaciones-ambassador
+# esperar el siguiente reintento (de 30 s a 5 min según el intento) y repetir la consulta: ENVIADO
+```
+
+Qué observar: el checkout no se bloquea, los envíos pasan de `FALLIDO` a `ENVIADO` sin duplicarse y `notificaciones.transaccional.dlq` queda vacía. Medición: tiempo entre restablecer el proveedor y la fila `ENVIADO` (columna `creado_en`), acotado por la espera de la cola en curso (máximo 5 min). Es una medición local del mecanismo, no del «99% en 15 min» con tráfico real. Los 48 intentos (unas 4 h) y la alarma SNS no se muestran en vivo: los cubren la prueba automatizada y el contador `notificaciones_dlq_total`.
+
+### 10.3 ESC-PED-05 (Seguridad): precio manipulado en el checkout
+
+Código: `servicios/svc-pedidos/src/dominio/casos-uso/checkout.ts` (compara con `POST /v1/precios-stock/consultas` de Catálogo, sin caché), `src/dominio/errores.ts` (`PrecioNoCoincideError`), `src/app.ts` (409 con `preciosVigentes`). Prueba: `test/escenarios/esc-ped-05-precio.test.ts` (409, 0 pedidos, 0 cobros, log y métrica).
+
+```bash
+curl -s -w '\n%{http_code}\n' -X POST localhost:8080/v1/pedidos -H 'content-type: application/json' \
+  -H "X-Usuario-Id: $C" -H "Idempotency-Key: manipulado-$(date +%s)" \
+  -d '{"items":[{"productoId":"11111111-1111-4111-8111-111111111111","cantidad":1,"precio":"1.00"}],"direccionEntrega":{"distrito":"Miraflores","direccion":"Av. Larco 1"},"contacto":{"correo":"c@example.com"}}'
+docker compose logs svc-pedidos | grep precio_no_coincide | tail -1
+curl -s localhost:3002/metricas | grep pedidos_precio_no_coincide_total
+curl -s localhost:8080/v1/pedidos -H "X-Usuario-Id: $C" | grep -c '"precioUnitario":"1.00"'   # 0
+```
+
+Qué observar: `409` con `preciosVigentes` (`precioEnviado` 1.00 y `precioVigente` 59.90), el log `precio_no_coincide`, el contador y ningún pedido con precio 1.00. Medición válida en local (es funcional). La web no envía el precio mostrado, así que el caso se provoca con `curl`.
+
+### 10.4 ESC-PED-07 (Interoperabilidad): `PagoConfirmado` duplicado
+
+Código: `servicios/svc-pedidos/src/dominio/casos-uso/saga-compra.ts` (`alConfirmarPago`), `src/adaptadores/salida/postgres/outbox-pg.ts` (`evento_procesado` en la misma transacción), `repositorio-pedidos-pg.ts` (`UPDATE … WHERE estado = origen`) y `src/adaptadores/entrada/consumidor-eventos.ts` (`ack` después del commit). Pruebas: `test/unit/dominio.test.ts` («confirma el pedido una sola vez… (ESC-PED-07)») y `test/integracion/postgres.test.ts` (se omite sin base).
+
+1. `node infra/local/demo/compra-en-vivo.mjs` y anotar el `pedidoId` (queda `pagado`).
+2. Copiar el evento original: `docker compose exec postgres psql -U qhatu -d pagos -At -c "select contenido from outbox where tipo='PagoConfirmado' order by id desc limit 1"`.
+3. Publicarlo dos veces desde la consola de RabbitMQ (http://localhost:15672 → Exchanges → `qhatu.eventos` → Publish message, routing key `PagoConfirmado.v1`).
+4. Comprobar:
+
+```bash
+docker compose exec postgres psql -U qhatu -d pedidos -c "select estado_destino, count(*) from historial_estado where entidad_id='<pedidoId>' group by 1"   # pagado: 1
+docker compose exec postgres psql -U qhatu -d pedidos -c "select count(*) from outbox where tipo='SubpedidoCreado' and contenido->'datos'->>'pedidoId'='<pedidoId>'"   # 1 por subpedido
+docker compose exec postgres psql -U qhatu -d pedidos -c "select h.creado_en - p.creado_en as checkout_a_pagado from historial_estado h join pedido p on p.id = h.entidad_id where h.entidad_id='<pedidoId>' and h.estado_destino='pagado'"
+```
+
+Qué observar: una sola transición a `pagado` y un `SubpedidoCreado` por subpedido pese a los duplicados; `docker compose logs svc-pedidos` no muestra errores. Medición: el tiempo del checkout a `pagado` (incluye la pasarela simulada; alrededor de 1 s en local) es indicativo: los «5 s desde el evento» se miden sin latencia de red real.
+
+### 10.5 Qué no se demuestra en local (módulo 1)
+
+No se presentan ESC-PED-03 (p95 con 5,000 usuarios: rendimiento en la nube), ESC-PED-04 (cola de campañas: no implementada), ESC-PED-06, 08, 09, 10 y 11. Se declaran en la sección «Lo que se presenta» de la documentación.

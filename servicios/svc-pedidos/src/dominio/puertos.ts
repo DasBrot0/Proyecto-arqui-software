@@ -35,7 +35,7 @@ export interface CotizadorEnvios {
     distritoOrigen: string,
     distritoDestino: string,
     items: ItemCarrito[],
-  ): Promise<{ costoCentimos: number; plazoDias: number }>;
+  ): Promise<{ costoCentimos: number; plazoDias: number; tarifaRespaldo?: boolean }>;
 }
 
 // API de cobros de svc-pagos (contratos/apis/cobros.v1.yaml)

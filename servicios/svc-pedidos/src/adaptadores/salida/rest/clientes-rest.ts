@@ -9,6 +9,7 @@ import type {
   SolicitudCobro,
 } from '../../../dominio/puertos';
 import { log } from '../../../observabilidad/log';
+import { cotizacionRespaldo } from '../../../observabilidad/metricas';
 
 // Clientes REST hacia las APIs /v1 de otros módulos, con tiempo de espera (ESC-PED-01).
 type Fetch = typeof fetch;
@@ -48,7 +49,9 @@ export class ClienteCatalogo implements CatalogoPreciosStock {
   }
 }
 
-// Si Logística no responde en 800 ms se usa la tarifa de respaldo por distrito (ADR-TAC-PED-01).
+// Si Logística no responde en 800 ms (o responde con error) se usa la tarifa de respaldo por
+// distrito (ADR-TAC-PED-01). Las tarifas vienen de la configuración (TARIFAS_RESPALDO); el
+// subpedido queda marcado con tarifaRespaldo y se cuenta en pedidos_cotizacion_respaldo_total.
 export class ClienteLogistica implements CotizadorEnvios {
   constructor(
     private readonly baseUrl: string,
@@ -66,15 +69,26 @@ export class ClienteLogistica implements CotizadorEnvios {
         this.timeoutMs,
         this.fetchFn,
       );
-      return { costoCentimos: aCentimos(r.costo), plazoDias: r.plazoDias ?? 3 };
+      return {
+        costoCentimos: aCentimos(r.costo),
+        plazoDias: r.plazoDias ?? 3,
+        tarifaRespaldo: false,
+      };
     } catch (err) {
       const tarifa = this.tarifasRespaldo[distritoDestino] ?? this.tarifaRespaldoPorDefecto;
+      const motivo =
+        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
+          ? 'tiempo_agotado'
+          : 'error';
+      cotizacionRespaldo.inc({ motivo });
       log('warn', 'Cotización no disponible; se usa la tarifa de respaldo', {
+        evento: 'cotizacion_respaldo_usada',
+        motivo,
         distritoDestino,
         tarifa,
         error: String(err),
       });
-      return { costoCentimos: aCentimos(tarifa), plazoDias: 5 };
+      return { costoCentimos: aCentimos(tarifa), plazoDias: 5, tarifaRespaldo: true };
     }
   }
 }

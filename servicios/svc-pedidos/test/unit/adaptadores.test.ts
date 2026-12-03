@@ -66,7 +66,7 @@ describe('clientes REST', () => {
         'Surco',
         [],
       ),
-    ).toEqual({ costoCentimos: 1250, plazoDias: 2 });
+    ).toEqual({ costoCentimos: 1250, plazoDias: 2, tarifaRespaldo: false });
     const caido = vi.fn(async () => respuesta({}, 503));
     const cliente = new ClienteLogistica(
       'http://log',
@@ -78,6 +78,7 @@ describe('clientes REST', () => {
     expect(await cliente.cotizar('Lima', 'Surco', [])).toEqual({
       costoCentimos: 990,
       plazoDias: 5,
+      tarifaRespaldo: true,
     });
     expect((await cliente.cotizar('Lima', 'Ate', [])).costoCentimos).toBe(1500);
   });
