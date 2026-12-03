@@ -27,8 +27,29 @@ paths:
                 pedidoId: { type: string, format: uuid }
                 monto: { type: string }
                 moneda: { type: string, const: PEN }
+                compradorId: { type: string, format: uuid }
+                subpedidos:
+                  type: array
+                  description: >-
+                    Opcional. Detalle por subpedido para retener el monto de cada uno y para que
+                    PagoConfirmado lleve los ítems que Catálogo descuenta del stock.
+                  items:
+                    type: object
+                    required: [subpedidoId, vendedorId, monto, items]
+                    properties:
+                      subpedidoId: { type: string, format: uuid }
+                      vendedorId: { type: string, format: uuid }
+                      monto: { type: string }
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [productoId, cantidad]
+                          properties:
+                            productoId: { type: string, format: uuid }
+                            cantidad: { type: integer, minimum: 1 }
       responses:
-        "201":
+        '201':
           description: Cobro iniciado
           content:
             application/json:
@@ -39,7 +60,7 @@ paths:
                   cobroId: { type: string, format: uuid }
                   estado: { type: string, enum: [pendiente, confirmado, rechazado] }
                   urlPago: { type: string, format: uri }
-        "400":
+        '400':
           description: Solicitud inválida
-        "409":
+        '409':
           description: Idempotency-Key reutilizada con otro contenido
