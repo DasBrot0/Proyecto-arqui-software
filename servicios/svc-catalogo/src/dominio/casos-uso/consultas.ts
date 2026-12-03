@@ -11,7 +11,8 @@ import { aItemPrecioStock, validarProductoIds, type ItemPrecioStock } from '../p
 import type { Cache, UnidadDeTrabajo } from '../puertos';
 import { validarUuid } from './productos';
 
-// Cache-Aside (patrón cloud de Catálogo): claves con prefijo `cat:` en Redis.
+// Cache-Aside (patrón cloud de Catálogo, 8.3): claves con prefijo `cat:` en Redis.
+// ESC-CAT-03 (rendimiento), iteración 6 del ADD, DEC-45: invalidar al escribir + TTL.
 export const TTL_FICHA_SEGUNDOS = 60;
 export const TTL_CATEGORIAS_SEGUNDOS = 600;
 export const CACHE_CATEGORIAS = 'cat:categorias';

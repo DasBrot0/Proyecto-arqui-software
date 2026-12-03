@@ -10,6 +10,7 @@ import { log } from '../../../observabilidad/log';
 // (ws://localhost:3010/?usuarioId=<uuid>) se registra la conexión con los mismos casos de uso
 // ($connect), `{"accion":"ping"}` renueva el vencimiento y al cerrar se borra ($disconnect).
 // Mantiene los sockets en memoria, por eso es solo para local (una tarea).
+// ESC-TRE-03 (seguridad, ADR-TRE-01): sin identidad válida, la conexión se cierra con 4401.
 export class CanalLocal implements CanalTiempoReal {
   private readonly sockets = new Map<string, WebSocket>();
   private servidor?: WebSocketServer;

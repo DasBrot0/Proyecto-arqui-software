@@ -9,7 +9,8 @@ import type { EventoDominio } from '../../dominio/eventos';
 import type { ValidadorEventos } from '../salida/mensajeria/validador-eventos';
 import { iniciarConsumidor } from './consumidor-eventos';
 
-// Colas del catálogo (6.3): `catalogo.vendedor-suspendido` (adaptador VendedorSuspendido) y
+// Colas del catálogo (6.3): `catalogo.vendedor-suspendido` (adaptador VendedorSuspendido,
+// ESC-CAT-08, ADR-TAC-CAT-08) y
 // `catalogo.stock` (consumidor de stock: PagoConfirmado y PedidoCancelado).
 export const COLA_VENDEDOR_SUSPENDIDO = 'catalogo.vendedor-suspendido';
 export const COLA_STOCK = 'catalogo.stock';
