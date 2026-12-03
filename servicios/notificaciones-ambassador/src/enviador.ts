@@ -34,6 +34,7 @@ interface Canalizacion {
 // Núcleo del Ambassador: cada llamada saliente pasa por limitador de tasa → interruptor de
 // circuito (opossum, uno por proveedor) → reintentos con backoff + jitter → timeout por intento.
 export class EnviadorResiliente {
+  private readonly enCurso = new Map<string, Promise<ResultadoEnvio>>();
   private readonly canales = new Map<Canal, Canalizacion>();
   private readonly idempotencia = new CacheIdempotencia<ResultadoEnvio>();
 
@@ -43,13 +44,20 @@ export class EnviadorResiliente {
       ProveedorMensajeria,
     ][]) {
       const accion = (m: Mensaje) =>
-        conReintentos(() => conTimeout(proveedor.enviar(m), politica.timeoutMs), {
-          ...politica.reintento,
-          alReintentar: (intento, err) => {
-            reintentos.inc({ canal });
-            log('warn', 'Reintentando envío', { canal, intento, error: String(err) });
+        conReintentos(
+          () =>
+            conTimeout(
+              proveedor.enviar(m, AbortSignal.timeout(politica.timeoutMs)),
+              politica.timeoutMs,
+            ),
+          {
+            ...politica.reintento,
+            alReintentar: (intento, err) => {
+              reintentos.inc({ canal });
+              log('warn', 'Reintentando envío', { canal, intento, error: String(err) });
+            },
           },
-        });
+        );
       const interruptor = new CircuitBreaker(accion, {
         timeout: false, // el timeout se aplica por intento
         errorThresholdPercentage: politica.interruptor.umbralErrorPorcentaje,
@@ -83,7 +91,20 @@ export class EnviadorResiliente {
   }
 
   async enviar(mensaje: Mensaje): Promise<ResultadoEnvio> {
-    const previo = this.idempotencia.obtener(mensaje.idempotencyKey);
+    const clave = mensaje.canal + ':' + mensaje.idempotencyKey;
+    const activo = this.enCurso.get(clave);
+    if (activo) return activo;
+    const envio = this.enviarUnaVez(mensaje, clave);
+    this.enCurso.set(clave, envio);
+    try {
+      return await envio;
+    } finally {
+      this.enCurso.delete(clave);
+    }
+  }
+
+  private async enviarUnaVez(mensaje: Mensaje, clave: string): Promise<ResultadoEnvio> {
+    const previo = this.idempotencia.obtener(clave);
     if (previo) {
       envios.inc({ canal: mensaje.canal, resultado: 'duplicado' });
       return previo;
@@ -104,7 +125,7 @@ export class EnviadorResiliente {
     try {
       const { proveedorMensajeId } = await c.interruptor.fire(mensaje);
       const resultado: ResultadoEnvio = { estado: 'enviado', proveedorMensajeId };
-      this.idempotencia.guardar(mensaje.idempotencyKey, resultado);
+      this.idempotencia.guardar(clave, resultado);
       envios.inc({ canal: mensaje.canal, resultado: 'enviado' });
       return resultado;
     } catch (err) {
