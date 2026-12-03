@@ -1,4 +1,4 @@
-import type { Channel, ConsumeMessage } from 'amqplib';
+import type { ConfirmChannel, ConsumeMessage } from 'amqplib';
 import type { EventoDominio } from '../../dominio/eventos';
 import { log } from '../../observabilidad/log';
 import { declararCola } from '../salida/mensajeria/topologia';
@@ -12,33 +12,47 @@ export interface OpcionesConsumidor {
   validador: ValidadorEventos;
   prefetch?: number;
   maxIntentos?: number;
-  esperaBaseMs?: number;
 }
 
 // Adaptador de entrada AMQP: valida el evento contra su contrato, llama al caso de uso y confirma.
 // La idempotencia la resuelve el caso de uso (tabla de eventos procesados en la misma transacción).
 // Un evento inválido va directo a la DLQ; un error se reintenta con espera creciente y, al agotar
 // los intentos, también va a la DLQ.
-export async function iniciarConsumidor(canal: Channel, opciones: OpcionesConsumidor) {
-  const { cola, manejadores, prefetch = 10, maxIntentos = 5, esperaBaseMs = 1000 } = opciones;
+const REINTENTOS = [
+  { cola: 'notificaciones.reintento-30s', ttl: 30000 },
+  { cola: 'notificaciones.reintento-1m', ttl: 60000 },
+  { cola: 'notificaciones.reintento-2m', ttl: 120000 },
+  { cola: 'notificaciones.reintento-4m', ttl: 240000 },
+  { cola: 'notificaciones.reintento-5m', ttl: 300000 },
+];
+
+export async function iniciarConsumidor(canal: ConfirmChannel, opciones: OpcionesConsumidor) {
+  const { cola, manejadores, prefetch = 10, maxIntentos = REINTENTOS.length + 1 } = opciones;
   await declararCola(
     canal,
     cola,
     Object.keys(manejadores).map((tipo) => `${tipo}.v1`),
   );
+  for (const { cola: espera, ttl } of REINTENTOS) {
+    await canal.assertQueue(espera, {
+      durable: true,
+      messageTtl: ttl,
+      deadLetterExchange: '',
+      deadLetterRoutingKey: cola,
+    });
+  }
   await canal.prefetch(prefetch);
   await canal.consume(cola, (mensaje) => {
-    if (mensaje) void procesarMensaje(canal, mensaje, opciones, maxIntentos, esperaBaseMs);
+    if (mensaje) void procesarMensaje(canal, mensaje, opciones, maxIntentos);
   });
   log('info', `Consumiendo la cola ${cola}`, { eventos: Object.keys(manejadores) });
 }
 
 export async function procesarMensaje(
-  canal: Pick<Channel, 'ack' | 'nack' | 'sendToQueue'>,
+  canal: Pick<ConfirmChannel, 'ack' | 'nack' | 'sendToQueue'>,
   mensaje: ConsumeMessage,
   opciones: Pick<OpcionesConsumidor, 'cola' | 'manejadores' | 'validador'>,
-  maxIntentos = 5,
-  esperaBaseMs = 1000,
+  maxIntentos = REINTENTOS.length + 1,
 ): Promise<void> {
   const { cola, manejadores, validador } = opciones;
   let evento: EventoDominio;
@@ -75,12 +89,28 @@ export async function procesarMensaje(
       intentos,
       error: String(err),
     });
-    await new Promise((r) => setTimeout(r, esperaBaseMs * 2 ** (intentos - 1)));
-    canal.sendToQueue(cola, mensaje.content, {
-      ...mensaje.properties,
-      persistent: true,
-      headers: { ...mensaje.properties.headers, 'x-intentos': intentos },
-    });
+    const espera = REINTENTOS[intentos - 1];
+    if (!espera) {
+      canal.nack(mensaje, false, false);
+      return;
+    }
+    try {
+      await new Promise<void>((resolve, reject) =>
+        canal.sendToQueue(
+          espera.cola,
+          mensaje.content,
+          {
+            ...mensaje.properties,
+            persistent: true,
+            headers: { ...mensaje.properties.headers, 'x-intentos': intentos },
+          },
+          (error: unknown) => (error ? reject(error) : resolve()),
+        ),
+      );
+    } catch {
+      canal.nack(mensaje, false, true);
+      return;
+    }
     canal.ack(mensaje);
   }
 }

@@ -1,4 +1,4 @@
-import type { Channel } from 'amqplib';
+import type { ConfirmChannel } from 'amqplib';
 import { EVENTOS_NOTIFICADOS } from '../../dominio/notificacion';
 import type { Notificador } from '../../dominio/notificador';
 import { contarNotificacion } from '../../observabilidad/metricas';
@@ -10,7 +10,7 @@ import { iniciarConsumidor, type ManejadorEvento } from './consumidor-eventos';
 export const COLA_TRANSACCIONAL = 'notificaciones.transaccional';
 
 export async function iniciarConsumidores(
-  canal: Channel,
+  canal: ConfirmChannel,
   notificador: Notificador,
   validador: ValidadorEventos,
 ): Promise<void> {

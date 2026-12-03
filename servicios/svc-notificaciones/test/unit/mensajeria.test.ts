@@ -28,7 +28,14 @@ function mensaje(contenido: unknown, intentos?: number): ConsumeMessage {
 }
 
 function canalFalso() {
-  return { ack: vi.fn(), nack: vi.fn(), sendToQueue: vi.fn() };
+  return {
+    ack: vi.fn(),
+    nack: vi.fn(),
+    sendToQueue: vi.fn((_q, _b, _o, confirmar) => {
+      confirmar(null);
+      return true;
+    }),
+  };
 }
 
 describe('ValidadorEventos', () => {
@@ -100,16 +107,17 @@ describe('procesarMensaje (consumidor AMQP)', () => {
     const canal = canalFalso();
     const falla = vi.fn().mockRejectedValue(new Error('base caída'));
     const opciones = { cola, validador, manejadores: { VendedorSuspendido: falla } };
-    await procesarMensaje(canal, mensaje(eventoSuspension()), opciones, 3, 1);
+    await procesarMensaje(canal, mensaje(eventoSuspension()), opciones, 3);
     expect(canal.sendToQueue).toHaveBeenCalledWith(
-      cola,
+      'notificaciones.reintento-30s',
       expect.any(Buffer),
       expect.objectContaining({ headers: expect.objectContaining({ 'x-intentos': 1 }) }),
+      expect.any(Function),
     );
     expect(canal.ack).toHaveBeenCalledOnce();
 
     const canal2 = canalFalso();
-    await procesarMensaje(canal2, mensaje(eventoSuspension(), 2), opciones, 3, 1);
+    await procesarMensaje(canal2, mensaje(eventoSuspension(), 2), opciones, 3);
     expect(canal2.nack).toHaveBeenCalledWith(expect.anything(), false, false);
   });
 });

@@ -17,7 +17,6 @@ async function main() {
   pool.on('connect', (cliente) => {
     void cliente.query('SET search_path TO notificaciones');
   });
-  await pool.query('CREATE SCHEMA IF NOT EXISTS notificaciones');
   log('info', 'Migraciones aplicadas', { aplicadas: await aplicarMigraciones(pool) });
 
   const notificador = new Notificador(
@@ -26,7 +25,11 @@ async function main() {
     new RegistroEnviosPg(pool),
   );
   const conexion = await amqp.connect(config.rabbitmqUrl);
-  await iniciarConsumidores(await conexion.createChannel(), notificador, new ValidadorEventos());
+  await iniciarConsumidores(
+    await conexion.createConfirmChannel(),
+    notificador,
+    new ValidadorEventos(),
+  );
 
   crearApp().listen(config.puerto, () =>
     log('info', `svc-notificaciones (salud y métricas) en el puerto ${config.puerto}`),
