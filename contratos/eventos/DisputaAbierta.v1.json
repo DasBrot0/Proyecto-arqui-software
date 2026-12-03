@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qhatu.pe/contratos/eventos/DisputaAbierta.v1.json",
+  "title": "DisputaAbierta",
+  "description": "Evento DisputaAbierta (versión 1). Productor: svc-vendedores. Se publica al abrir una disputa dentro del periodo de reclamo; Pagos suspende la liberación del subpedido hasta recibir DisputaResuelta.",
+  "type": "object",
+  "required": ["eventId", "tipo", "version", "ocurridoEn", "productor", "correlationId", "datos"],
+  "additionalProperties": false,
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identificador único del evento (idempotencia del consumidor)"
+    },
+    "tipo": {
+      "const": "DisputaAbierta"
+    },
+    "version": {
+      "const": 1
+    },
+    "ocurridoEn": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "productor": {
+      "const": "svc-vendedores"
+    },
+    "correlationId": {
+      "type": "string",
+      "description": "Identificador que enlaza todos los eventos de una misma operación"
+    },
+    "datos": {
+      "type": "object",
+      "required": ["disputaId", "subpedidoId", "vendedorId", "motivo", "abiertaEn"],
+      "additionalProperties": false,
+      "properties": {
+        "disputaId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "subpedidoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "pedidoId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "vendedorId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "compradorId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "motivo": {
+          "type": "string"
+        },
+        "abiertaEn": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}
