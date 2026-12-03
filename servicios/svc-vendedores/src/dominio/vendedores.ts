@@ -9,7 +9,6 @@ import {
 } from './errores';
 import { promedio, type TipoDocumento, type Vendedor } from './modelo';
 import {
-  ProveedorNoDisponibleError,
   sinCache,
   type CachePerfiles,
   type CifradorDocumentos,
@@ -22,6 +21,8 @@ export const TTL_PERFIL_SEGUNDOS = 30;
 export const clavePerfil = (vendedorId: string) => `vendedor:perfil:${vendedorId}`;
 export const ESPERA_BASE_MS = 30_000;
 export const ESPERA_MAXIMA_MS = 15 * 60_000; // tope de 15 min (ESC-VEN-01, ADR-TAC-VEN-01)
+export const MOTIVO_DOCUMENTO_ALTERADO =
+  'El documento cifrado no supera la verificación de integridad (posible alteración en la base)';
 
 export interface SolicitudRegistro {
   nombre: unknown;
@@ -95,21 +96,38 @@ export class ServicioVendedores {
   }
 
   // Verificación asíncrona: toma los pendientes cuyo próximo intento ya venció (RF-VEN-02).
+  // Implementación de ADR-TAC-VEN-01 en la demo: tarea periódica con SKIP LOCKED y
+  // proximo_intento_en (la cola de RabbitMQ con TTL y DLX queda como mejora).
+  // Cada registro se trata por separado: un registro con problemas no bloquea al resto del lote.
   async verificarPendientes(limite = 10) {
     const ahora = this.reloj();
     return this.uow.ejecutar(async (tx) => {
-      const resumen = { verificados: 0, observados: 0, reintentos: 0 };
+      const resumen = { verificados: 0, observados: 0, reintentos: 0, alterados: 0 };
       for (const v of await tx.vendedores.pendientesDeVerificacion(ahora, limite)) {
+        let numero: string;
         try {
-          const numero = this.cifrador.descifrar(v.documentoCifrado);
+          numero = this.cifrador.descifrar(v.documentoCifrado);
+        } catch {
+          // ESC-VEN-11: la etiqueta de AES-GCM no coincide (dato alterado o ilegible en la base).
+          // No se reintenta: el registro pasa a revisión manual con el motivo.
+          v.estado = 'OBSERVADO';
+          v.motivo = MOTIVO_DOCUMENTO_ALTERADO;
+          v.proximoIntentoEn = null;
+          v.actualizadoEn = ahora;
+          await tx.vendedores.guardar(v);
+          resumen.alterados++;
+          continue;
+        }
+        try {
           const resultado = await this.proveedor.verificar(v.tipoDocumento, numero, v.nombre);
           v.estado = resultado.coincide ? 'VERIFICADO' : 'OBSERVADO';
           v.motivo = resultado.coincide ? null : (resultado.motivo ?? 'Datos inconsistentes');
           v.proximoIntentoEn = null;
           if (resultado.coincide) resumen.verificados++;
           else resumen.observados++;
-        } catch (err) {
-          if (!(err instanceof ProveedorNoDisponibleError)) throw err;
+        } catch {
+          // ProveedorNoDisponibleError o cualquier otra falla del proveedor: se reintenta con
+          // espera creciente (ESC-VEN-01), sin límite de intentos mientras siga pendiente.
           v.intentosVerificacion++;
           v.proximoIntentoEn = new Date(ahora.getTime() + esperaReintento(v.intentosVerificacion));
           resumen.reintentos++;

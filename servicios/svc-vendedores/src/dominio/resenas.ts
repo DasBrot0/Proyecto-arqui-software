@@ -64,8 +64,10 @@ export class ServicioResenas {
       if (!entrega) {
         throw new ReglaNegocioError('Solo se puede reseñar un subpedido entregado');
       }
-      // Si se conoce al comprador, un tercero no puede reseñar (se responde 404)
-      if (entrega.compradorId && entrega.compradorId !== compradorId) {
+      // ESC-VEN-06 (bloqueo al escribir): solo el comprador del subpedido reseña. Si el evento
+      // EntregaConfirmada no trajo compradorId no se puede comprobar quién compró, así que se
+      // rechaza (falla cerrada). En ambos casos se responde 404 para no revelar el subpedido.
+      if (!entrega.compradorId || entrega.compradorId !== compradorId) {
         throw new NoEncontradoError('Subpedido no encontrado');
       }
       if (await tx.resenas.existeParaSubpedido(subpedidoId)) {

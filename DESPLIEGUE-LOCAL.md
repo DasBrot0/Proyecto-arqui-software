@@ -269,6 +269,75 @@ La consulta 11 del mismo usuario en un minuto responde `429` (`asi:limite:{usuar
 
 `docker compose --profile observabilidad up -d` → Prometheus http://localhost:9090/targets (todos los servicios `up`), Grafana http://localhost:3001 (tablero de `svc-catalogo`). `PORCENTAJE_FALLAS=30 docker compose up -d svc-catalogo` y `npm run trafico -w @qhatu/svc-catalogo` disparan la alerta de tasa de errores en Alertmanager.
 
+### 7.12 Módulo 2: Vendedores (GONZALES), escenarios presentados
+
+Variables de apoyo (Git Bash):
+
+```bash
+V=$(node -e "console.log(crypto.randomUUID())")      # nuevo vendedor
+A=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa                # analista
+PSQL="docker compose exec -T postgres psql -U qhatu -d vendedores -c"
+```
+
+**ESC-VEN-01 (disponibilidad, reintento).** Código: `servicios/svc-vendedores/src/dominio/vendedores.ts` (`verificarPendientes`, `esperaReintento`) y la tarea periódica de `src/index.ts`. Prueba: `test/unit/dominio.test.ts` («ESC-VEN-01…»).
+
+```bash
+PROVEEDOR_IDENTIDAD_FALLAS=100 docker compose up -d svc-vendedores      # proveedor caído
+curl -s -X POST localhost:3006/v1/vendedores -H 'content-type: application/json' -H "X-Usuario-Id: $V" \
+  -d '{"nombre":"Tienda Demo","tipoDocumento":"DNI","numeroDocumento":"45678912"}'   # 202 PENDIENTE
+$PSQL "select estado, intentos_verificacion, proximo_intento_en - now() as espera from vendedor where id='$V'"
+docker compose logs --since 1m svc-vendedores | grep Verificación                     # reintentos: 1, 2…
+PROVEEDOR_IDENTIDAD_FALLAS=0 docker compose up -d svc-vendedores        # se restablece
+curl -s localhost:3006/v1/vendedores/yo -H "X-Usuario-Id: $V"           # VERIFICADO al vencer la espera
+```
+
+Observar: el registro se acepta (202) durante la falla; la espera crece 30 s, 1 min, 2 min… (tope 15 min). Medición válida en local: el estado y la espera de `proximo_intento_en`. Las 24 h de la medida se cubren por diseño (tope de 15 min). Simplificación: tarea periódica con `FOR UPDATE SKIP LOCKED`, no la cola RabbitMQ con TTL/DLX del ADR.
+
+**ESC-VEN-03 (rendimiento, cache-aside del perfil).** Código: `src/dominio/vendedores.ts` (`perfil`), `src/adaptadores/salida/redis/cache-redis.ts`. Prueba: `test/unit/cache-perfil.test.ts`.
+
+```bash
+for i in 1 2 3; do curl -s -o /dev/null -w "%{time_total}s\n" localhost:3006/v1/vendedores/$V; done
+docker compose exec redis redis-cli TTL vendedor:perfil:$V              # ≤ 30
+curl -s localhost:3006/metricas | grep cache_operaciones_total          # 1 fallo, luego aciertos
+docker compose stop redis; curl -s localhost:3006/v1/vendedores/$V; docker compose start redis   # 200 desde PostgreSQL
+```
+
+Medición: tiempos relativos fallo/acierto y el contador `cache_operaciones_total` (solo tendencia; el p95 ≤ 800 ms con 5,000 usuarios no se mide en local).
+
+**ESC-VEN-07 (interoperabilidad, `DisputaResuelta` → Pagos).** Seguir 7.4 (entregar, abrir y resolver). Código: `src/dominio/disputas.ts` (`resolver` escribe el outbox en la misma transacción), `src/adaptadores/salida/mensajeria/publicador-outbox.ts` (cada 5 s). Pruebas: `test/unit/dominio.test.ts` («Disputas coreografiadas»), `test/unit/mensajeria.test.ts`. Medición (cota optimista local, no del umbral en nube):
+
+```bash
+$PSQL "select tipo, publicado_en - creado_en as demora from outbox where tipo like 'Disputa%' order by id desc limit 2"
+docker compose logs svc-pagos | grep -i disputa                         # Pagos registra el reembolso
+```
+
+**ESC-VEN-10 (mantenibilidad, puerto `ProveedorIdentidad`).** Código: `src/dominio/puertos.ts` (puerto), `src/adaptadores/salida/terceros/` (adaptadores `simulado` y `http`, `fabrica-proveedor.ts`). Prueba de contrato común a los adaptadores: `test/unit/proveedor-identidad.test.ts`.
+
+```bash
+node servicios/svc-vendedores/scripts/proveedor-identidad-http-simulado.mjs &   # proveedor externo en :4010
+PROVEEDOR_IDENTIDAD=http docker compose up -d svc-vendedores            # cambio de proveedor = configuración
+# registrar otro vendedor (como en ESC-VEN-01): el script imprime "POST /verificaciones" y queda VERIFICADO
+npx vitest run --root servicios/svc-vendedores test/unit/proveedor-identidad.test.ts
+git show --stat <commit del adaptador http>                             # archivos tocados
+```
+
+Medición válida en local: archivos tocados fuera de `adaptadores/salida/terceros/` al agregar el adaptador http (solo `config/index.ts` y la raíz de composición `index.ts`, una única vez). Los días-persona no se miden.
+
+**ESC-VEN-11 (seguridad, cifrado del DNI/RUC).** Código: `src/adaptadores/salida/cifrado/cifrador-aes.ts` (AES-256-GCM + índice ciego HMAC) y `verificarPendientes` (detecta la alteración). Pruebas: `test/unit/dominio.test.ts` («ESC-VEN-11…»).
+
+```bash
+$PSQL "select tipo_documento, documento_cifrado, documento_indice from vendedor limit 3"   # 0 DNI/RUC legibles
+curl -s localhost:3006/v1/vendedores/yo -H "X-Usuario-Id: $V"           # ninguna vista devuelve el número
+# el atacante altera el dato cifrado y el registro vuelve a verificarse:
+$PSQL "update vendedor set documento_cifrado = split_part(documento_cifrado,'.',1)||'.'||split_part(documento_cifrado,'.',2)||'.AAAAAAAAAAA=', estado='PENDIENTE', proximo_intento_en=now() where id='$V'"
+curl -s localhost:3006/v1/vendedores/observados -H "X-Usuario-Id: $A" -H 'X-Rol: analista'  # OBSERVADO, motivo de integridad
+docker compose logs --since 1m svc-vendedores | grep alterado
+```
+
+Simplificaciones: dos claves derivadas de la clave maestra (no DEK por campo ni rotación); no existe un endpoint que descifre (no hay rol `verificador`), así que todo acceso al documento en claro se rechaza por construcción.
+
+**Seguridad adicional (ESC-VEN-06, solo el bloqueo al escribir).** Una reseña o disputa sobre un `EntregaConfirmada` sin `compradorId` responde `404` (prueba en `test/unit/dominio.test.ts`). El detector horario de reseñas sospechosas no está implementado.
+
 ## 8. Qué se puede medir en local y qué no
 
 | Tipo de escenario | En local | Cómo presentarlo |

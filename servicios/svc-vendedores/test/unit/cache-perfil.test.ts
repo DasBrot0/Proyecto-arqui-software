@@ -104,4 +104,32 @@ describe('Cache-aside del perfil (vendedor:perfil:{vendedorId}, ADR-TAC-VEN-03)'
     expect(await ok.obtener('k')).toEqual({ a: 1 });
     await ok.invalidar();
   });
+
+  it('si Redis no responde en 50 ms, devuelve null y el perfil se lee de la base', async () => {
+    const lento = {
+      get: () => new Promise<string | null>(() => undefined), // nunca responde
+      set: () => new Promise<'OK'>(() => undefined),
+      del: () => new Promise<number>(() => undefined),
+    };
+    const cache = new CacheRedis(lento as never); // timeout por defecto: 50 ms
+    const inicio = Date.now();
+    expect(await cache.obtener('vendedor:perfil:1')).toBeNull();
+    expect(Date.now() - inicio).toBeLessThan(500);
+
+    const almacen = new AlmacenVendedoresMemoria(new ValidadorEventos());
+    const vendedores = new ServicioVendedores(
+      almacen,
+      new ProveedorIdentidadSimulado(0, () => 0),
+      new CifradorAesGcm(randomUUID()),
+      undefined,
+      cache,
+    );
+    const id = randomUUID();
+    await vendedores.registrar(id, {
+      nombre: 'Tienda',
+      tipoDocumento: 'DNI',
+      numeroDocumento: '12345678',
+    });
+    expect((await vendedores.perfil(id)).nombre).toBe('Tienda');
+  });
 });
