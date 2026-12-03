@@ -1,0 +1,17 @@
+# Contexto de construcción de las imágenes = raíz del monorepo (Dockerfile en servicios/<svc>/).
+# Solo entran los package.json, el package-lock.json, el código de cada servicio y contratos/.
+**/node_modules
+**/dist
+**/coverage
+**/test
+**/.env
+**/.env.*
+!**/.env.example
+**/*.md
+.git
+.github
+.husky
+.semgrep
+frontend
+infra
+docs

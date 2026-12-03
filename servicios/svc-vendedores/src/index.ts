@@ -1,13 +1,66 @@
-import express from 'express';
+import amqp from 'amqplib';
+import Redis from 'ioredis';
+import { consumirEntregas } from './adaptadores/entrada/entrega-confirmada';
+import { CifradorAesGcm } from './adaptadores/salida/cifrado/cifrador-aes';
+import { PublicadorOutbox } from './adaptadores/salida/mensajeria/publicador-outbox';
+import { ValidadorEventos } from './adaptadores/salida/mensajeria/validador-eventos';
+import { AlmacenVendedoresPg } from './adaptadores/salida/postgres/almacen-pg';
+import { aplicarMigraciones } from './adaptadores/salida/postgres/migraciones';
+import { crearPool } from './adaptadores/salida/postgres/pool';
+import { CacheRedis } from './adaptadores/salida/redis/cache-redis';
+import { ProveedorIdentidadSimulado } from './adaptadores/salida/terceros/proveedor-identidad-simulado';
+import { crearApp } from './app';
+import { config } from './config';
+import { ServicioDisputas } from './dominio/disputas';
+import { ServicioResenas } from './dominio/resenas';
+import { sinCache } from './dominio/puertos';
+import { ServicioVendedores } from './dominio/vendedores';
+import { log } from './observabilidad/log';
 
-const app = express();
+// Raíz de composición: aquí se eligen los adaptadores de cada puerto.
+async function main() {
+  const pool = crearPool(config.databaseUrl);
+  const aplicadas = await aplicarMigraciones(pool);
+  log('info', 'Migraciones aplicadas', { aplicadas });
 
-// Único endpoint por ahora; la lógica de negocio se agregará después.
-app.get('/salud', (_req, res) => {
-  res.json({ estado: 'ok' });
-});
+  const validador = new ValidadorEventos();
+  const uow = new AlmacenVendedoresPg(pool, validador);
+  const redis = config.redisUrl
+    ? new Redis(config.redisUrl, { maxRetriesPerRequest: 1, enableOfflineQueue: false })
+    : undefined;
+  redis?.on('error', (err) => log('warn', 'Redis no disponible', { error: String(err) }));
+  const cache = redis ? new CacheRedis(redis) : sinCache;
+  const vendedores = new ServicioVendedores(
+    uow,
+    new ProveedorIdentidadSimulado(config.porcentajeFallasIdentidad),
+    new CifradorAesGcm(config.claveMaestra),
+    undefined,
+    cache,
+  );
+  const resenas = new ServicioResenas(uow, undefined, cache);
+  const disputas = new ServicioDisputas(uow, config.diasPeriodoReclamo);
 
-const puerto = Number(process.env.PORT ?? 3000);
-app.listen(puerto, () => {
-  console.log('svc-vendedores escuchando en el puerto ' + puerto);
+  const conexion = await amqp.connect(config.rabbitmqUrl);
+  const canalPublicacion = await conexion.createConfirmChannel();
+  await new PublicadorOutbox(pool, canalPublicacion, config.intervaloOutboxMs).iniciar();
+  await consumirEntregas(await conexion.createChannel(), validador, resenas);
+
+  // Verificación de identidad asíncrona con reintentos (ADR-VEN-02, ADR-TAC-VEN-01)
+  setInterval(() => {
+    vendedores
+      .verificarPendientes()
+      .then((r) => {
+        if (r.verificados + r.observados + r.reintentos > 0) log('info', 'Verificación', r);
+      })
+      .catch((err) => log('error', 'Falló la verificación de identidad', { error: String(err) }));
+  }, config.intervaloVerificacionMs);
+
+  crearApp({ vendedores, resenas, disputas }).listen(config.puerto, () => {
+    log('info', `svc-vendedores escuchando en el puerto ${config.puerto}`);
+  });
+}
+
+main().catch((err) => {
+  log('error', 'No se pudo iniciar svc-vendedores', { error: String(err) });
+  process.exit(1);
 });

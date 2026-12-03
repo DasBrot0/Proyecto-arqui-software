@@ -1,0 +1,13 @@
+# Excepciones de Trivy (workflow seguridad-contenedores.yml).
+#
+# Regla: cada excepción es un identificador (CVE-AAAA-NNNN o GHSA-...) en su propia línea, con un
+# comentario encima que explica el motivo, quién la aprobó y hasta cuándo vale (fecha de
+# revisión). Solo se acepta si la vulnerabilidad no es alcanzable en Qhatu o si no hay versión
+# corregida compatible; los hallazgos sin parche ya se omiten con ignore-unfixed.
+#
+# Ejemplo:
+#   # Motivo: la función vulnerable de <paquete> solo se usa en desarrollo; no está en la imagen
+#   # final. Aprobó: <alias>. Revisar: AAAA-MM-DD.
+#   CVE-0000-00000
+#
+# Estado actual: sin excepciones (las 11 imágenes pasan con CRITICAL,HIGH e ignore-unfixed).

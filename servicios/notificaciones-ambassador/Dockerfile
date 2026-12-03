@@ -15,6 +15,8 @@ COPY servicios/notificaciones-ambassador/src servicios/notificaciones-ambassador
 RUN npm run build -w @qhatu/notificaciones-ambassador
 
 FROM node:22.23.5-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS runtime
+# Parches de Alpine publicados después de la imagen base (Trivy, 10.2)
+RUN apk upgrade --no-cache
 ENV NODE_ENV=production PORT=9100
 WORKDIR /app
 COPY package.json package-lock.json ./

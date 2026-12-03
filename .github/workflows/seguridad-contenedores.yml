@@ -1,0 +1,73 @@
+name: Seguridad de contenedores
+
+# Seguridad en contenedores (10.2, etapa 5 del pipeline en 10.4): por cada servicio, Hadolint
+# sobre el Dockerfile, build de la imagen y escaneo con Trivy. Falla con hallazgos CRITICAL o HIGH
+# que tengan parche; las excepciones van en .trivyignore, cada una con su motivo.
+on:
+  pull_request:
+    paths:
+      - 'servicios/**'
+      - 'contratos/eventos/**'
+      - 'package-lock.json'
+      - '.dockerignore'
+      - '.hadolint.yaml'
+      - '.trivyignore'
+      - '.github/workflows/seguridad-contenedores.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: seguridad-contenedores-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  imagen:
+    name: ${{ matrix.servicio }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        servicio:
+          - svc-pedidos
+          - svc-notificaciones
+          - notificaciones-ambassador
+          - svc-vendedores
+          - svc-catalogo
+          - svc-busqueda
+          - svc-logistica
+          - svc-pagos
+          - svc-asistente
+          - catalogo-mcp
+          - svc-tiempo-real
+    steps:
+      - uses: actions/checkout@v4
+
+      # 1. Buenas prácticas del Dockerfile (versión fijada, USER no root, sin ADD remoto...)
+      - name: Hadolint
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: servicios/${{ matrix.servicio }}/Dockerfile
+          config: .hadolint.yaml
+
+      # 2. Build con el contexto en la raíz del monorepo (npm ci con el package-lock.json común)
+      - name: Construir la imagen
+        run: >
+          docker build
+          -f servicios/${{ matrix.servicio }}/Dockerfile
+          -t qhatu/${{ matrix.servicio }}:${{ github.sha }}
+          .
+
+      # 3. Vulnerabilidades del sistema operativo y de las dependencias npm, y secretos en la imagen
+      - name: Trivy
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: qhatu/${{ matrix.servicio }}:${{ github.sha }}
+          scanners: vuln,secret
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          format: table
+          exit-code: '1'

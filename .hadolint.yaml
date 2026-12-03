@@ -1,0 +1,16 @@
+# Reglas de Hadolint para los Dockerfiles de servicios/ (workflow seguridad-contenedores.yml).
+# Cualquier advertencia hace fallar el job; las reglas de abajo se elevan a error porque son las
+# que exige la política de imágenes de 10.2.
+failure-threshold: warning
+
+override:
+  error:
+    - DL3002 # el último USER no puede ser root (todas las imágenes terminan en USER node)
+    - DL3006 # la imagen base siempre con etiqueta explícita
+    - DL3007 # nunca la etiqueta latest
+    - DL3020 # COPY en lugar de ADD (sin descargas remotas ni archivos que se descompriman solos)
+    - DL3025 # CMD en forma JSON (señales y PID 1 correctos)
+
+# Solo imágenes oficiales de Docker Hub (node fijada por versión y digest)
+trustedRegistries:
+  - docker.io
