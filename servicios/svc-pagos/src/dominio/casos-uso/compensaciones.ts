@@ -1,3 +1,7 @@
+// Patrón cloud Compensating Transaction (8.5; DEC-46, iteración 7 de 9.5): deshace el cobro de un
+// subpedido ya pagado con un reembolso idempotente (`reembolso:<subpedidoId>`), registrado en la
+// tabla `compensaciones` (PENDIENTE → EJECUTADA | FALLIDA). Un evento duplicado no crea una segunda
+// compensación (ESC-PAG-10, ADR-TAC-PAG-10; también ESC-VEN-07).
 import { randomUUID } from 'node:crypto';
 import { aMonto, calcularComision, MONEDA } from '../dinero';
 import { crearEvento } from '../eventos';

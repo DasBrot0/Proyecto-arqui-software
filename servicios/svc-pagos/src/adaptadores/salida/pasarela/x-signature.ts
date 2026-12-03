@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { ResultadoWebhook } from '../../../dominio/puertos';
 
+// ESC-PAG-06 (seguridad, webhook falso o reenviado; DEC-41).
 // Esquema de firma de webhooks de Mercado Pago (ADR-TAC-PAG-06), que también imita la pasarela
 // simulada. Cabecera `x-signature: ts=<epoch en s>,v1=<hex>` y cabecera `x-request-id`. La firma es
 // el HMAC-SHA256 del manifiesto `id:<id>;request-id:<x-request-id>;ts:<ts>;` con el secreto del

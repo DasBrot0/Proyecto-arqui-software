@@ -19,6 +19,8 @@ export interface OpcionesConsumidor {
 // La idempotencia la resuelve el caso de uso (tabla de eventos procesados en la misma transacción).
 // Un evento inválido va directo a la DLQ; un error se reintenta con espera creciente y, al agotar
 // los intentos, también va a la DLQ.
+// ESC-PAG-10 (interoperabilidad), ADR-TAC-PAG-10 y DEC-16: el ack se envía solo después del commit,
+// así que un fallo reentrega el mensaje y la tabla `evento_procesado` evita el efecto doble.
 export async function iniciarConsumidor(canal: Channel, opciones: OpcionesConsumidor) {
   const { cola, manejadores, prefetch = 10, maxIntentos = 5, esperaBaseMs = 1000 } = opciones;
   await declararCola(
