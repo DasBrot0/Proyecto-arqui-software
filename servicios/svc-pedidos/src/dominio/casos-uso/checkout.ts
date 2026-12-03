@@ -12,7 +12,7 @@ import type {
   ServicioCobros,
   UnidadDeTrabajo,
 } from '../puertos';
-import { validarCantidad, validarProductoId } from './carrito';
+import { MAXIMO_ITEMS_CARRITO, validarCantidad, validarProductoId } from './carrito';
 
 export interface ItemSolicitado {
   productoId: string;
@@ -45,7 +45,7 @@ export interface DependenciasCheckout {
 }
 
 function validarSolicitud(s: SolicitudCheckout): void {
-  if (!s.idempotencyKey || s.idempotencyKey.length > 100) {
+  if (!s.idempotencyKey.trim() || s.idempotencyKey.length > 100) {
     throw new SolicitudInvalidaError('Falta la cabecera Idempotency-Key');
   }
   if (!s.direccionEntrega?.distrito || !s.direccionEntrega?.direccion) {
@@ -76,7 +76,18 @@ export class Checkout {
 
     const solicitados = await this.itemsSolicitados(s);
     const pedido = await this.armarPedido(s, solicitados);
-    await this.d.uow.ejecutar((tx) => tx.pedidos.crear(pedido));
+    try {
+      await this.d.uow.ejecutar((tx) => tx.pedidos.crear(pedido));
+    } catch (error) {
+      // Una solicitud concurrente pudo confirmar la misma clave mientras consultábamos Catálogo.
+      const ganador = await this.d.pedidos.obtenerPorClave(s.compradorId, s.idempotencyKey);
+      if (!ganador) throw error;
+      const cobro =
+        ganador.estado === 'pendiente_pago' && !ganador.cobroId
+          ? await this.iniciarCobro(ganador)
+          : undefined;
+      return { pedido: ganador, cobro, repetido: true };
+    }
     const cobro = await this.iniciarCobro(pedido);
     await this.d.carritos.vaciar(s.compradorId);
     return { pedido, cobro, repetido: false };
@@ -87,7 +98,15 @@ export class Checkout {
     if (!Array.isArray(items) || items.length === 0) {
       throw new SolicitudInvalidaError('El pedido no tiene productos');
     }
+    if (items.length > MAXIMO_ITEMS_CARRITO)
+      throw new SolicitudInvalidaError('Demasiados productos');
+    const productos = new Set<string>();
     for (const i of items) {
+      if (!i || typeof i.productoId !== 'string')
+        throw new SolicitudInvalidaError('Producto inválido');
+      if (productos.has(i.productoId.toLowerCase()))
+        throw new SolicitudInvalidaError('Producto repetido');
+      productos.add(i.productoId.toLowerCase());
       validarProductoId(i.productoId);
       validarCantidad(i.cantidad);
     }

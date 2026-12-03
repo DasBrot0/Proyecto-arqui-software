@@ -9,6 +9,15 @@ import { crearEvento } from '../../src/dominio/eventos';
 import { MaquinaEstados } from '../../src/dominio/estados';
 import { COMPRADOR, OTRO, PROD_1, PROD_2, SOLICITUD, VENDEDOR_A, crearEntorno } from '../dobles';
 
+it('rechaza productos repetidos antes de iniciar el cobro', async () => {
+  const { checkout, cobros } = crearEntorno();
+  const item = SOLICITUD.items[0];
+  await expect(checkout.ejecutar({ ...SOLICITUD, items: [item, item] })).rejects.toThrow(
+    SolicitudInvalidaError,
+  );
+  expect(cobros.solicitudes).toHaveLength(0);
+});
+
 describe('dinero', () => {
   it('convierte entre soles y céntimos sin errores de redondeo', () => {
     expect(aCentimos('59.90')).toBe(5990);
