@@ -47,6 +47,7 @@ export function esperaReintento(intentos: number): number {
   return Math.min(ESPERA_BASE_MS * 2 ** Math.max(intentos - 1, 0), ESPERA_MAXIMA_MS);
 }
 
+// ESC-VEN-11: ninguna vista incluye el documento (ni cifrado ni en claro).
 export function vistaPublica(v: Vendedor) {
   return { id: v.id, nombre: v.nombre, categoria: v.categoria, estado: v.estado };
 }
@@ -60,7 +61,10 @@ export class ServicioVendedores {
     private readonly cache: CachePerfiles = sinCache,
   ) {}
 
-  // RF-VEN-01: el registro queda PENDIENTE y la verificación ocurre después (ADR-VEN-02)
+  // RF-VEN-01: el registro queda PENDIENTE y la verificación ocurre después (ADR-VEN-02).
+  // ESC-VEN-01 (disponibilidad): no se llama al proveedor aquí, así que el registro se acepta
+  // aunque RENIEC/SUNAT esté caído. ESC-VEN-11 (seguridad): el número se guarda cifrado
+  // (AES-256-GCM) y los duplicados se detectan por índice ciego, sin descifrar (ADR-TAC-VEN-11).
   async registrar(vendedorId: string, solicitud: SolicitudRegistro) {
     exigirUuid(vendedorId, 'vendedorId');
     const nombre = exigirTexto(solicitud.nombre, 'nombre', 200);
@@ -95,6 +99,7 @@ export class ServicioVendedores {
     });
   }
 
+  // ESC-VEN-01 · táctica Reintento (ADR-VEN-02, ADR-TAC-VEN-01, DEC-38; patrón Broker en 8.2).
   // Verificación asíncrona: toma los pendientes cuyo próximo intento ya venció (RF-VEN-02).
   // Implementación de ADR-TAC-VEN-01 en la demo: tarea periódica con SKIP LOCKED y
   // proximo_intento_en (la cola de RabbitMQ con TTL y DLX queda como mejora).

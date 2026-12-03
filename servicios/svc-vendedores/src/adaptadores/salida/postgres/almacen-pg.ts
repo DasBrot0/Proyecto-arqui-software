@@ -116,7 +116,8 @@ export class AlmacenVendedoresPg implements UnidadDeTrabajo {
             ],
           );
         },
-        // SKIP LOCKED: dos tareas no verifican al mismo vendedor
+        // ESC-VEN-01 (ADR-TAC-VEN-01): solo los pendientes cuyo reintento ya venció.
+        // SKIP LOCKED: dos tareas (2 instancias) no verifican al mismo vendedor
         pendientesDeVerificacion: async (ahora, limite) => {
           const { rows } = await c.query(
             `SELECT * FROM vendedor WHERE estado = 'PENDIENTE' AND proximo_intento_en <= $1
