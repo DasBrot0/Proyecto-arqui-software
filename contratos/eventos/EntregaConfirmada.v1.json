@@ -4,15 +4,7 @@
   "title": "EntregaConfirmada",
   "description": "Evento EntregaConfirmada (versión 1). Productor: svc-logistica.",
   "type": "object",
-  "required": [
-    "eventId",
-    "tipo",
-    "version",
-    "ocurridoEn",
-    "productor",
-    "correlationId",
-    "datos"
-  ],
+  "required": ["eventId", "tipo", "version", "ocurridoEn", "productor", "correlationId", "datos"],
   "additionalProperties": false,
   "properties": {
     "eventId": {
@@ -39,13 +31,7 @@
     },
     "datos": {
       "type": "object",
-      "required": [
-        "subpedidoId",
-        "pedidoId",
-        "vendedorId",
-        "entregadoEn",
-        "evidencia"
-      ],
+      "required": ["subpedidoId", "pedidoId", "vendedorId", "entregadoEn", "evidencia"],
       "additionalProperties": false,
       "properties": {
         "subpedidoId": {
@@ -66,24 +52,22 @@
         },
         "evidencia": {
           "type": "object",
-          "required": [
-            "tipo",
-            "ref"
-          ],
+          "required": ["tipo", "ref"],
           "additionalProperties": false,
           "properties": {
             "tipo": {
-              "enum": [
-                "foto",
-                "firma",
-                "codigo"
-              ]
+              "enum": ["foto", "firma", "codigo"]
             },
             "ref": {
               "type": "string",
               "description": "Referencia a la evidencia (clave en S3 o código)"
             }
           }
+        },
+        "compradorId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Opcional. Comprador del subpedido (habilita la reseña solo a quien compró)"
         }
       }
     }

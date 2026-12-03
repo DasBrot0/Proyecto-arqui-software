@@ -1,0 +1,106 @@
+openapi: 3.1.0
+info:
+  title: API del asistente de compra (svc-asistente)
+  version: 1.0.0
+  description: >
+    Asistente de compra (RAG agéntico con MCP, ADR-ASI-01). La Web Qhatu lo llama por el API
+    Gateway con el JWT de Cognito; el API Gateway reenvía el usuario en X-Usuario-Id. El agente
+    usa solo herramientas de lectura del catálogo público (catalogo-mcp), como máximo 5 llamadas
+    y 15 s por consulta, y cada productoId devuelto se valida contra svc-catalogo.
+servers:
+  - url: http://localhost:3008
+paths:
+  /v1/asistente/consultas:
+    post:
+      summary: Consulta en lenguaje natural al asistente de compra
+      operationId: consultarAsistente
+      parameters:
+        - name: X-Usuario-Id
+          in: header
+          required: true
+          description: Usuario autenticado (lo pone el API Gateway); se usa solo para el límite por usuario
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mensaje]
+              additionalProperties: false
+              properties:
+                mensaje:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  example: audífonos inalámbricos para correr, menos de S/ 150
+      responses:
+        '200':
+          description: Respuesta del asistente con productos reales y vigentes del catálogo
+          headers:
+            X-Correlation-Id:
+              description: consultaId de la consulta (trazabilidad en logs y servicios internos)
+              schema: { type: string, format: uuid }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [respuesta, productos, herramientasUsadas]
+                properties:
+                  respuesta:
+                    type: string
+                    description: Texto para el comprador
+                  productos:
+                    type: array
+                    maxItems: 10
+                    description: >
+                      Solo productos que existen y están activos en svc-catalogo; el precio de la
+                      tarjeta se lee de la ficha, no de este texto.
+                    items:
+                      type: object
+                      required: [productoId, motivo]
+                      properties:
+                        productoId: { type: string, format: uuid }
+                        motivo: { type: string }
+                  herramientasUsadas:
+                    type: array
+                    items:
+                      type: string
+                      examples: [buscar_productos, obtener_producto]
+        '400':
+          description: Solicitud inválida (mensaje vacío, de más de 500 caracteres o JSON mal formado)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401':
+          description: Falta el usuario autenticado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: El usuario superó las 10 consultas por minuto (la consulta 11 del minuto)
+          headers:
+            Retry-After:
+              schema: { type: integer, example: 60 }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: >
+            Asistente no disponible: ASISTENTE_HABILITADO=false (la web oculta el panel), Amazon
+            Bedrock o catalogo-mcp no responden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '504':
+          description: La consulta superó los 15 s; el cliente puede reintentar
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+components:
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
