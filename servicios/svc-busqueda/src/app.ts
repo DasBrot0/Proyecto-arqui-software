@@ -1,6 +1,7 @@
 import express, { type ErrorRequestHandler } from 'express';
 import { GeneradorEmbeddingsSimulado } from './adaptadores/salida/embeddings/generador-simulado';
 import { CatalogoMemoria, IndiceMemoria } from './adaptadores/salida/memoria/indice-memoria';
+import { ESPERA_REINTENTO_MS } from './adaptadores/salida/opensearch/indice-con-interruptor';
 import {
   BusquedaDegradadaError,
   NoEncontradoError,
@@ -83,7 +84,9 @@ export function crearApp(deps: Partial<Dependencias> = {}) {
       return;
     }
     if (err instanceof BusquedaDegradadaError) {
-      // Modo degradado: el cliente muestra la navegación por categorías (ESC-CAT-01)
+      // Modo degradado: el cliente muestra la navegación por categorías (ESC-CAT-01) y vuelve a
+      // intentar después de Retry-After, que coincide con la prueba del interruptor cada 30 s.
+      res.set('Retry-After', String(ESPERA_REINTENTO_MS / 1000));
       res.status(503).json({ error: 'Búsqueda temporalmente no disponible', modo: 'degradado' });
       return;
     }

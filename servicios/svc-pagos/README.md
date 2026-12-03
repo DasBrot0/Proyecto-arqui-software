@@ -19,7 +19,7 @@ Cobros, webhooks de la pasarela, custodia (retención por subpedido), reembolsos
 | --- | --- |
 | `POST /v1/cobros` | Inicia el cobro (`contratos/apis/cobros.v1.yaml`). Cabecera `Idempotency-Key` (= `pedidoId`). `201` cobro nuevo, `200` misma clave y mismo contenido (mismo cobro), `409` misma clave con otro contenido, `400` inválido. Acepta `subpedidos` para retener por subpedido. |
 | `GET /v1/cobros/:id` | Estado del cobro. |
-| `POST /v1/webhooks/pasarela` | Webhook de la pasarela. Cabecera `X-Firma` = HMAC-SHA256 (hex) del cuerpo crudo con `PASARELA_SECRETO_WEBHOOK`; firma inválida → `401` y métrica `pagos_webhooks_rechazados_total`. Cuerpo `{ "referencia": "..." }`; el estado se confirma consultando a la pasarela por el puerto. |
+| `POST /v1/webhooks/pasarela` | Webhook de la pasarela (ESC-PAG-06). Cabeceras `x-signature: ts=<s>,v1=<hex>` y `x-request-id`; `v1` = HMAC-SHA256 de `id:<referencia>;request-id:<x-request-id>;ts:<ts>;` con `PASARELA_SECRETO_WEBHOOK` (esquema de Mercado Pago). La verifica el adaptador (`verificarWebhook` del puerto). Firma inválida o `ts` a más de 5 min → `401` con `motivo` y métrica `pagos_webhooks_rechazados_total{motivo}`. Cuerpo `{ "referencia": "..." }` (simulada); el estado se confirma consultando a la pasarela. |
 | `GET /v1/retenciones/:subpedidoId` | Estado de la custodia de un subpedido. |
 | `GET /v1/compensaciones?estado=` | Seguimiento de las compensaciones (back-office). |
 
@@ -53,7 +53,7 @@ Cada uno corre una vez y termina (EventBridge Scheduler). Los eventos que genera
 
 ## Variables de entorno
 
-`PORT`, `DATABASE_URL`, `RABBITMQ_URL`, `CONTRATOS_DIR` (opcional), `PASARELA_ADAPTADOR` (`simulada` | `mercadopago`), `PASARELA_SECRETO_WEBHOOK`, `PASARELA_SIMULADA_RESULTADO`, `PASARELA_SIMULADA_WEBHOOK_URL`, `MERCADOPAGO_ACCESS_TOKEN`, `DIAS_PERIODO_RECLAMO` (7), `TASA_COMISION_POR_DEFECTO` (0.10), `INTERVALO_COMPENSACIONES_MS`, `INTERVALO_VERIFICACION_MS`, `MAX_INTENTOS_COMPENSACION`, `FECHA_CONCILIACION`. Ver `.env.example`.
+`PORT`, `DATABASE_URL`, `RABBITMQ_URL`, `CONTRATOS_DIR` (opcional), `PASARELA_ADAPTADOR` (`simulada` | `mercadopago`), `PASARELA_SECRETO_WEBHOOK`, `PASARELA_SIMULADA_RESULTADO`, `PASARELA_SIMULADA_WEBHOOK_URL`, `MERCADOPAGO_ACCESS_TOKEN`, `DIAS_PERIODO_RECLAMO` (7), `TASA_COMISION_POR_DEFECTO` (0.10), `INTERVALO_COMPENSACIONES_MS`, `INTERVALO_VERIFICACION_MS`, `MAX_INTENTOS_COMPENSACION`, `FECHA_CONCILIACION`, `PASARELA_SIMULADA_RETRASO_COBRO_MS` (0), `COBRO_TIEMPO_LIMITE_MS` (10000), `COBRO_TIEMPO_RESPUESTA_MS` (3000), `COBRO_ANTIGUEDAD_VERIFICACION_MS` (30000), `COBRO_TIEMPO_MAXIMO_VERIFICACION_MS` (300000). Ver `.env.example`.
 
 ## Ejecutar
 
@@ -67,7 +67,7 @@ npm run dev -w @qhatu/svc-pagos
 Con la pasarela simulada y `PASARELA_SIMULADA_WEBHOOK_URL`, cada cobro recibe su webhook firmado medio segundo después. Para enviarlo a mano:
 
 ```bash
-PASARELA_SECRETO_WEBHOOK=cambiar-en-local npm run simular-webhook -w @qhatu/svc-pagos -- sim-<pedidoId>
+PASARELA_SECRETO_WEBHOOK=cambiar-en-local npm run simular-webhook -w @qhatu/svc-pagos -- sim-<pedidoId> [--antiguedad=600] [--alterar]
 ```
 
 Pruebas: `npm test -w @qhatu/svc-pagos` (unitarias y de API con adaptadores en memoria; la de PostgreSQL se salta si la base no responde). Imagen (contexto en la raíz del monorepo): `docker build -f servicios/svc-pagos/Dockerfile -t qhatu/svc-pagos .`.

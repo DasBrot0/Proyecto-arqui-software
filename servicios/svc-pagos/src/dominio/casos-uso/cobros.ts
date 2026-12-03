@@ -1,10 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { aCentimos, aMonto, MONEDA } from '../dinero';
-import { ConflictoError, NoEncontradoError, SolicitudInvalidaError } from '../errores';
+import {
+  ConflictoError,
+  FirmaInvalidaError,
+  NoEncontradoError,
+  SolicitudInvalidaError,
+} from '../errores';
 import { crearEvento } from '../eventos';
 import { CUENTA_CUSTODIA, CUENTA_PASARELA, crearAsiento } from '../libro-mayor';
 import type { Cobro, EstadoCobro, ItemCobro, Retencion } from '../modelo';
-import type { PasarelaPagos, Transaccion, UnidadDeTrabajo } from '../puertos';
+import type {
+  NotificacionWebhook,
+  ObservadorCobros,
+  PasarelaPagos,
+  Transaccion,
+  UnidadDeTrabajo,
+} from '../puertos';
 
 export const PRODUCTOR = 'svc-pagos';
 export const CATEGORIA_POR_DEFECTO = 'general';
@@ -98,20 +109,42 @@ export function conTiempoLimite<T>(promesa: Promise<T>, ms: number): Promise<T> 
   return Promise.race([promesa, limite]).finally(() => clearTimeout(temporizador));
 }
 
+// Espera a la promesa como máximo `ms`; no la cancela (sigue en segundo plano).
+function esperarComoMaximo(promesa: Promise<unknown>, ms: number): Promise<void> {
+  let temporizador: NodeJS.Timeout | undefined;
+  const limite = new Promise<void>((resolver) => {
+    temporizador = setTimeout(resolver, ms);
+  });
+  return Promise.race([promesa.then(() => undefined), limite]).finally(() =>
+    clearTimeout(temporizador),
+  );
+}
+
 export interface ResultadoCobro {
   cobro: Cobro;
   nuevo: boolean;
 }
 
+export interface TiemposCobro {
+  // Tiempo de espera de la llamada de cargo a la pasarela (ADR-TAC-PAG-01: 10 s)
+  tiempoLimiteMs: number;
+  // Tiempo máximo que POST /v1/cobros espera a la pasarela antes de responder `pendiente`. Es menor
+  // que el tiempo de espera de svc-pedidos (5 s) para que Pedidos nunca corte antes que Pagos.
+  tiempoRespuestaMs: number;
+}
+
+export const TIEMPOS_COBRO: TiemposCobro = { tiempoLimiteMs: 10_000, tiempoRespuestaMs: 3_000 };
+
 // Caso de uso: iniciar el cobro (RF-PAG-01). Idempotency-Key = pedidoId, así un doble clic o un
 // reintento de Pedidos nunca genera un segundo cargo. Si la pasarela no responde en 10 s el cobro
-// queda pendiente y el verificador consulta su estado después (ESC-PAG-01).
+// queda pendiente y el verificador CONSULTA su estado después; el cargo nunca se repite (ESC-PAG-01).
 export class IniciarCobro {
   constructor(
     private readonly uow: UnidadDeTrabajo,
     private readonly pasarela: PasarelaPagos,
     private readonly tasaPorDefecto: number,
-    private readonly tiempoLimiteMs = 10_000,
+    private readonly tiempos: TiemposCobro = TIEMPOS_COBRO,
+    private readonly observador?: ObservadorCobros,
     private readonly reloj: () => Date = () => new Date(),
   ) {}
 
@@ -136,6 +169,7 @@ export class IniciarCobro {
       creadoEn: ahora,
       actualizadoEn: ahora,
       confirmadoEn: null,
+      revisionManualDesde: null,
     };
     try {
       await this.uow.ejecutar(async (tx) => {
@@ -155,12 +189,15 @@ export class IniciarCobro {
       if (ganador) return this.repetido(ganador, huella);
       throw err;
     }
-    await this.registrarEnPasarela(cobro);
-    return { cobro, nuevo: true };
+    // El cargo sigue en segundo plano hasta su tiempo de espera (10 s); la respuesta no lo espera
+    // más de tiempoRespuestaMs: con la pasarela lenta, Pedidos recibe `pendiente` a tiempo.
+    await esperarComoMaximo(this.registrarEnPasarela(cobro), this.tiempos.tiempoRespuestaMs);
+    return { cobro: { ...cobro }, nuevo: true };
   }
 
-  // Registra el cobro en la pasarela; si falla o vence el tiempo, queda pendiente sin referencia.
-  async registrarEnPasarela(cobro: Cobro): Promise<void> {
+  // Envía el cargo a la pasarela UNA sola vez. Si falla o vence el tiempo, el cobro queda
+  // pendiente sin referencia: no se sabe si hubo cargo y lo resuelve la consulta de estado.
+  private async registrarEnPasarela(cobro: Cobro): Promise<void> {
     try {
       const r = await conTiempoLimite(
         this.pasarela.crearCobro({
@@ -169,7 +206,7 @@ export class IniciarCobro {
           montoCentimos: cobro.montoCentimos,
           idempotencyKey: cobro.idempotencyKey,
         }),
-        this.tiempoLimiteMs,
+        this.tiempos.tiempoLimiteMs,
       );
       cobro.referenciaPasarela = r.referencia;
       cobro.urlPago = r.urlPago ?? null;
@@ -177,13 +214,13 @@ export class IniciarCobro {
       await this.uow.ejecutar(async (tx) => {
         const actual = await tx.cobros.buscarPorId(cobro.id);
         if (!actual) return;
-        actual.referenciaPasarela = cobro.referenciaPasarela;
+        actual.referenciaPasarela ??= cobro.referenciaPasarela;
         actual.urlPago = cobro.urlPago;
         actual.actualizadoEn = cobro.actualizadoEn;
         await tx.cobros.actualizar(actual);
       });
-    } catch {
-      // Sin respuesta de la pasarela: el verificador de pendientes reintenta con la misma clave
+    } catch (err) {
+      this.observador?.sinRespuesta(cobro, String(err));
     }
   }
 
@@ -218,8 +255,9 @@ function nuevaRetencion(cobro: Cobro, s: SubpedidoCobro, tasa: number, ahora: Da
 }
 
 // Caso de uso: confirmar el resultado del cobro (RF-PAG-02). El webhook solo dispara la consulta:
-// el estado se confirma preguntando a la pasarela por el puerto (ESC-PAG-06). Un webhook duplicado
-// no tiene efecto porque la transición desde `pendiente` es condicional.
+// su autenticidad la verifica el adaptador de la pasarela (firma y marca de tiempo, ESC-PAG-06) y el
+// estado se confirma preguntando a la pasarela por el puerto. Un webhook duplicado no tiene efecto
+// porque la transición desde `pendiente` es condicional.
 export class ConfirmarPago {
   constructor(
     private readonly uow: UnidadDeTrabajo,
@@ -227,21 +265,49 @@ export class ConfirmarPago {
     private readonly reloj: () => Date = () => new Date(),
   ) {}
 
+  async desdeWebhook(notificacion: NotificacionWebhook): Promise<EstadoCobro> {
+    const r = await this.pasarela.verificarWebhook(notificacion);
+    if (!r.valida) {
+      if (r.motivo === 'formato') throw new SolicitudInvalidaError('Cuerpo del webhook inválido');
+      throw new FirmaInvalidaError(r.motivo);
+    }
+    return this.desdePasarela(r.referencia);
+  }
+
   async desdePasarela(referencia: string): Promise<EstadoCobro> {
     const cobro = await this.uow.ejecutar((tx) => tx.cobros.buscarPorReferencia(referencia));
     if (!cobro) throw new NoEncontradoError(`No existe un cobro con la referencia ${referencia}`);
-    if (cobro.estado !== 'pendiente') return cobro.estado;
+    return this.resolver(cobro);
+  }
 
-    const resultado = await this.pasarela.consultarEstado(referencia);
-    if (resultado.estado === 'pendiente') return 'pendiente';
+  // Consulta el estado (solo lectura) y aplica el resultado. Si la pasarela no tiene ningún cargo
+  // para un cobro que nunca recibió referencia, no hubo cargo: se rechaza y el comprador puede
+  // volver a pagar. Con referencia, «inexistente» significa que el comprador aún no paga.
+  async resolver(cobro: Cobro): Promise<EstadoCobro> {
+    if (cobro.estado !== 'pendiente') return cobro.estado;
+    const resultado = await this.pasarela.consultarEstado({
+      referencia: cobro.referenciaPasarela,
+      pedidoId: cobro.pedidoId,
+      idempotencyKey: cobro.idempotencyKey,
+    });
+    const sinCargo = resultado.estado === 'inexistente' && !cobro.referenciaPasarela;
+    if (resultado.estado === 'pendiente' || (resultado.estado === 'inexistente' && !sinCargo)) {
+      if (resultado.referencia && !cobro.referenciaPasarela) {
+        await this.guardarReferencia(cobro.id, resultado.referencia);
+      }
+      return 'pendiente';
+    }
 
     return this.uow.ejecutar(async (tx) => {
       const actual = await tx.cobros.buscarPorId(cobro.id);
       if (!actual || actual.estado !== 'pendiente') return actual?.estado ?? 'pendiente';
       const ahora = this.reloj();
+      actual.referenciaPasarela ??= resultado.referencia ?? null;
       const montoCoincide =
         resultado.montoCentimos === undefined || resultado.montoCentimos === actual.montoCentimos;
-      if (resultado.estado === 'aprobado' && montoCoincide) {
+      if (sinCargo) {
+        await this.rechazar(tx, actual, 'la pasarela no registró el cargo', ahora);
+      } else if (resultado.estado === 'aprobado' && montoCoincide) {
         await this.confirmar(tx, actual, ahora);
       } else {
         await this.rechazar(
@@ -252,6 +318,16 @@ export class ConfirmarPago {
         );
       }
       return actual.estado;
+    });
+  }
+
+  private async guardarReferencia(cobroId: string, referencia: string): Promise<void> {
+    await this.uow.ejecutar(async (tx) => {
+      const actual = await tx.cobros.buscarPorId(cobroId);
+      if (!actual || actual.referenciaPasarela) return;
+      actual.referenciaPasarela = referencia;
+      actual.actualizadoEn = this.reloj();
+      await tx.cobros.actualizar(actual);
     });
   }
 
@@ -322,29 +398,75 @@ export class ConfirmarPago {
   }
 }
 
+export interface TiemposVerificacion {
+  // Antigüedad mínima de un cobro pendiente para consultarlo (deja actuar primero al webhook)
+  antiguedadMs: number;
+  // Pasado este tiempo sin estado final: alerta y revisión manual (ADR-TAC-PAG-01: 5 min)
+  tiempoMaximoMs: number;
+}
+
+export const TIEMPOS_VERIFICACION: TiemposVerificacion = {
+  antiguedadMs: 30_000,
+  tiempoMaximoMs: 5 * 60_000,
+};
+
+export interface ResultadoVerificacion {
+  revisados: number;
+  resueltos: number;
+  enRevisionManual: number;
+  errores: number;
+}
+
 // Caso de uso: consulta periódica (cada 30 s) de los cobros que siguen pendientes, por si el
-// webhook nunca llegó o la pasarela no respondió al crear el cobro (ESC-PAG-01, ESC-PAG-03).
+// webhook nunca llegó o la pasarela no respondió al crear el cobro (ESC-PAG-01). Solo CONSULTA el
+// estado (lectura repetible); nunca vuelve a enviar el cargo. A los 5 min sin estado final marca el
+// cobro para revisión manual y deja de consultarlo; la conciliación diaria lo cierra.
 export class VerificarCobrosPendientes {
   constructor(
     private readonly uow: UnidadDeTrabajo,
-    private readonly iniciar: IniciarCobro,
     private readonly confirmar: ConfirmarPago,
-    private readonly antiguedadMs = 30_000,
+    private readonly tiempos: TiemposVerificacion = TIEMPOS_VERIFICACION,
+    private readonly observador?: ObservadorCobros,
     private readonly reloj: () => Date = () => new Date(),
   ) {}
 
-  async ejecutar(): Promise<{ revisados: number; errores: number }> {
-    const limite = new Date(this.reloj().getTime() - this.antiguedadMs);
+  async ejecutar(): Promise<ResultadoVerificacion> {
+    const ahora = this.reloj();
+    const limite = new Date(ahora.getTime() - this.tiempos.antiguedadMs);
     const pendientes = await this.uow.ejecutar((tx) => tx.cobros.pendientes(limite, 100));
-    let errores = 0;
+    const r: ResultadoVerificacion = {
+      revisados: pendientes.length,
+      resueltos: 0,
+      enRevisionManual: 0,
+      errores: 0,
+    };
     for (const cobro of pendientes) {
       try {
-        if (!cobro.referenciaPasarela) await this.iniciar.registrarEnPasarela(cobro);
-        else await this.confirmar.desdePasarela(cobro.referenciaPasarela);
+        if (ahora.getTime() - cobro.creadoEn.getTime() > this.tiempos.tiempoMaximoMs) {
+          await this.marcarRevisionManual(cobro.id, ahora);
+          this.observador?.revisionManual(cobro);
+          r.enRevisionManual++;
+          continue;
+        }
+        const estado = await this.confirmar.resolver(cobro);
+        if (estado !== 'pendiente') {
+          r.resueltos++;
+          this.observador?.resueltoPorConsulta(cobro, estado);
+        }
       } catch {
-        errores++;
+        r.errores++;
       }
     }
-    return { revisados: pendientes.length, errores };
+    return r;
+  }
+
+  private async marcarRevisionManual(cobroId: string, ahora: Date): Promise<void> {
+    await this.uow.ejecutar(async (tx) => {
+      const actual = await tx.cobros.buscarPorId(cobroId);
+      if (!actual || actual.estado !== 'pendiente') return;
+      actual.revisionManualDesde = ahora;
+      actual.actualizadoEn = ahora;
+      await tx.cobros.actualizar(actual);
+    });
   }
 }

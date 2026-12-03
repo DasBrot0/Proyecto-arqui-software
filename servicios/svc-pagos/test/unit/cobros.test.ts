@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { IniciarCobro, VerificarCobrosPendientes } from '../../src/dominio/casos-uso/cobros';
+import { describe, expect, it, vi } from 'vitest';
+import { PasarelaSimulada } from '../../src/adaptadores/salida/pasarela/pasarela-simulada';
+import {
+  ConfirmarPago,
+  IniciarCobro,
+  VerificarCobrosPendientes,
+} from '../../src/dominio/casos-uso/cobros';
 import { ConflictoError, NoEncontradoError } from '../../src/dominio/errores';
 import { CUENTA_CUSTODIA, CUENTA_PASARELA } from '../../src/dominio/libro-mayor';
-import type { PasarelaPagos } from '../../src/dominio/puertos';
+import type { ObservadorCobros, PasarelaPagos } from '../../src/dominio/puertos';
 import { crearEntorno, cuerpoCobro, PEDIDO, PROD_1, PROD_2, SUB_A } from '../utilidades';
 
 describe('IniciarCobro', () => {
@@ -43,32 +48,91 @@ describe('IniciarCobro', () => {
     const [r] = await almacen.ejecutar((tx) => tx.retenciones.porCobro(cobro.id));
     expect(r.tasaComision).toBe(0.08);
   });
+});
 
-  it('si la pasarela no responde a tiempo deja el cobro pendiente y el verificador lo retoma', async () => {
-    const { almacen, pasarela, casos } = crearEntorno();
-    const lenta: PasarelaPagos = {
-      ...pasarela,
-      nombre: 'lenta',
-      crearCobro: () => new Promise(() => undefined),
-      consultarEstado: (r) => pasarela.consultarEstado(r),
-      reembolsar: (s) => pasarela.reembolsar(s),
-      obtenerReporte: (d, h) => pasarela.obtenerReporte(d, h),
+// ESC-PAG-01 / ADR-TAC-PAG-01: tiempo de espera, «sin respuesta» = resultado desconocido y
+// reintento SOLO de la consulta de estado; nunca del cargo.
+describe('ESC-PAG-01: la pasarela no responde al cargo', () => {
+  const T = { tiempoLimiteMs: 30, tiempoRespuestaMs: 10 };
+  const V = { antiguedadMs: 0, tiempoMaximoMs: 5 * 60_000 };
+
+  function entornoLento(retrasoCobroMs: number) {
+    const e = crearEntorno();
+    const pasarela = new PasarelaSimulada({ resultado: 'aprobado', retrasoCobroMs });
+    const avisos: string[] = [];
+    const observador: ObservadorCobros = {
+      sinRespuesta: () => avisos.push('sin_respuesta'),
+      resueltoPorConsulta: (_c, estado) => avisos.push(`resuelto_${estado}`),
+      revisionManual: () => avisos.push('revision_manual'),
     };
-    const iniciar = new IniciarCobro(almacen, lenta, 0.1, 10);
-    const { cobro } = await iniciar.ejecutar(PEDIDO, cuerpoCobro());
-    expect(cobro.referenciaPasarela).toBeNull();
+    const confirmar = new ConfirmarPago(e.almacen, pasarela);
+    const iniciar = new IniciarCobro(e.almacen, pasarela, 0.1, T, observador);
+    const verificar = new VerificarCobrosPendientes(e.almacen, confirmar, V, observador);
+    return { ...e, pasarela, iniciar, verificar, avisos };
+  }
 
-    // El verificador vuelve a registrar el cobro (misma clave) y luego confirma su estado
-    const verificar = new VerificarCobrosPendientes(
-      almacen,
-      casos.iniciarCobro,
-      casos.confirmarPago,
-      0,
+  it('responde pendiente antes del tiempo de Pedidos y resuelve consultando, con un solo cargo', async () => {
+    const e = entornoLento(200); // la pasarela cobra, pero responde después del tiempo de espera
+    const inicio = Date.now();
+    const { cobro } = await e.iniciar.ejecutar(PEDIDO, cuerpoCobro());
+    expect(Date.now() - inicio).toBeLessThan(200); // no espera a la pasarela
+    expect(cobro.estado).toBe('pendiente');
+    await new Promise((r) => setTimeout(r, 60)); // vence el tiempo de espera del cargo
+    expect(e.avisos).toEqual(['sin_respuesta']);
+    const sinRef = await e.almacen.ejecutar((tx) => tx.cobros.buscarPorId(cobro.id));
+    expect(sinRef?.referenciaPasarela).toBeNull();
+
+    const espia = vi.spyOn(e.pasarela, 'crearCobro');
+    expect(await e.verificar.ejecutar()).toMatchObject({ revisados: 1, resueltos: 1, errores: 0 });
+    expect(espia).not.toHaveBeenCalled(); // el verificador nunca repite el cargo
+    expect(e.pasarela.cargosCreados).toBe(1); // 0 cobros duplicados
+    const final = await e.almacen.ejecutar((tx) => tx.cobros.buscarPorId(cobro.id));
+    expect(final).toMatchObject({ estado: 'confirmado', referenciaPasarela: `sim-${PEDIDO}` });
+    expect(e.almacen.eventosDeTipo('PagoConfirmado')).toHaveLength(1);
+    expect(e.avisos).toEqual(['sin_respuesta', 'resuelto_confirmado']);
+  });
+
+  it('si la pasarela no registró ningún cargo, rechaza el cobro para que el comprador pague de nuevo', async () => {
+    const e = entornoLento(0);
+    const caida: PasarelaPagos = Object.assign(Object.create(e.pasarela), {
+      crearCobro: () => Promise.reject(new Error('conexión rechazada')),
+    });
+    const iniciar = new IniciarCobro(e.almacen, caida, 0.1, T);
+    const { cobro } = await iniciar.ejecutar(PEDIDO, cuerpoCobro());
+    expect(await e.verificar.ejecutar()).toMatchObject({ resueltos: 1 });
+    const final = await e.almacen.ejecutar((tx) => tx.cobros.buscarPorId(cobro.id));
+    expect(final).toMatchObject({
+      estado: 'rechazado',
+      motivoRechazo: 'la pasarela no registró el cargo',
+    });
+    expect(e.pasarela.cargosCreados).toBe(0);
+  });
+
+  it('a los 5 min sin estado final pasa a revisión manual y deja de consultarse', async () => {
+    const e = entornoLento(0);
+    e.pasarela.resultado = 'pendiente';
+    const { cobro } = await e.iniciar.ejecutar(PEDIDO, cuerpoCobro());
+    expect(await e.verificar.ejecutar()).toMatchObject({ revisados: 1, resueltos: 0 });
+
+    const seisMinDespues = () => new Date(cobro.creadoEn.getTime() + 6 * 60_000);
+    const confirmar = new ConfirmarPago(e.almacen, e.pasarela);
+    const tarde = new VerificarCobrosPendientes(
+      e.almacen,
+      confirmar,
+      V,
+      {
+        sinRespuesta: () => undefined,
+        resueltoPorConsulta: () => undefined,
+        revisionManual: () => e.avisos.push('revision_manual'),
+      },
+      seisMinDespues,
     );
-    expect(await verificar.ejecutar()).toEqual({ revisados: 1, errores: 0 });
-    expect(await verificar.ejecutar()).toEqual({ revisados: 1, errores: 0 });
-    const final = await almacen.ejecutar((tx) => tx.cobros.buscarPorId(cobro.id));
-    expect(final?.estado).toBe('confirmado');
+    expect(await tarde.ejecutar()).toMatchObject({ revisados: 1, enRevisionManual: 1 });
+    expect(await tarde.ejecutar()).toMatchObject({ revisados: 0 }); // ya no se consulta
+    expect(e.avisos).toContain('revision_manual');
+    const final = await e.almacen.ejecutar((tx) => tx.cobros.buscarPorId(cobro.id));
+    expect(final?.estado).toBe('pendiente');
+    expect(final?.revisionManualDesde).toEqual(seisMinDespues());
   });
 });
 

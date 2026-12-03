@@ -251,6 +251,27 @@ describe('Reacciones a eventos (consumidores idempotentes)', () => {
     expect(await reacciones.vendedorSuspendido(evento)).toEqual([]);
   });
 
+  it('ESC-CAT-08: tras VendedorSuspendido nada del vendedor queda visible, ni desde la caché', async () => {
+    const { reacciones, consultas, cache } = entorno();
+    // La ficha ya estaba en caché (Cache-Aside) antes de la suspensión
+    await consultas.ficha(CON_STOCK);
+    expect(cache.valores.has(claveFicha(CON_STOCK))).toBe(true);
+    await reacciones.vendedorSuspendido(
+      crearEvento(
+        'VendedorSuspendido',
+        'svc-vendedores',
+        { vendedorId: VENDEDOR_DEMO, motivo: 'fraude', suspendidoEn: new Date().toISOString() },
+        'VEN-2',
+      ),
+    );
+    expect(cache.valores.has(claveFicha(CON_STOCK))).toBe(false);
+    await expect(consultas.ficha(CON_STOCK)).rejects.toThrow(NoEncontradoError);
+    // La API de precio y stock (checkout) ya no lo vende y la navegación por categorías no lo lista
+    const items = await consultas.preciosStock(PRODUCTOS_DEMO.map((p) => p.id));
+    expect(items.every((i) => i.estado === 'no_disponible')).toBe(true);
+    expect(await consultas.productosDeCategoria(PRODUCTOS_DEMO[0].categoriaId!, 1)).toEqual([]);
+  });
+
   it('si algo falla dentro de la transacción no queda nada a medias', async () => {
     const { uow, cache } = entorno();
     const reacciones = new ReaccionesCatalogo(uow, cache, () => {

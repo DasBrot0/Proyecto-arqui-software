@@ -3,6 +3,7 @@ import { rutasInternas, rutasPedidos, type DependenciasApi } from './api/rutas';
 import {
   ConflictoError,
   NoEncontradoError,
+  PrecioNoCoincideError,
   ServicioNoDisponibleError,
   SolicitudInvalidaError,
 } from './dominio/errores';
@@ -30,6 +31,11 @@ export function crearApp(d: DependenciasApi) {
     }
     if (err instanceof NoEncontradoError) {
       res.status(404).json({ error: err.message });
+      return;
+    }
+    // ESC-PED-05 · ADR-TAC-PED-05: precio manipulado → 409 con los precios vigentes
+    if (err instanceof PrecioNoCoincideError) {
+      res.status(409).json({ error: err.message, preciosVigentes: err.preciosVigentes });
       return;
     }
     if (err instanceof ConflictoError) {

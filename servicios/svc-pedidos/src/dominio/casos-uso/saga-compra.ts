@@ -10,6 +10,7 @@ export const PRODUCTOR = 'svc-pedidos';
 // Pasos de Pedidos en la saga coreografiada de compra (ADR-GLO-03, ADR-PED-02). Cada evento se
 // procesa una sola vez (ADR-TAC-PED-07): el eventId se registra en `evento_procesado` en la
 // misma transacción que la transición condicional, el historial y el outbox.
+// ESC-PED-07 (Interoperabilidad) · DEC-16 (9.3, iteración 2): PagoConfirmado duplicado → 1 pedido.
 export class SagaCompra {
   constructor(
     private readonly uow: UnidadDeTrabajo,

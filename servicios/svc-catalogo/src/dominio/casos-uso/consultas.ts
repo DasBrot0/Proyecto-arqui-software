@@ -6,14 +6,17 @@ import {
   type FichaProducto,
   type NodoCategoria,
 } from '../catalogo';
-import { NoEncontradoError } from '../errores';
+import { NoEncontradoError, SolicitudInvalidaError } from '../errores';
 import { aItemPrecioStock, validarProductoIds, type ItemPrecioStock } from '../precio-stock';
 import type { Cache, UnidadDeTrabajo } from '../puertos';
+import { validarUuid } from './productos';
 
-// Cache-Aside (patrón cloud de Catálogo): claves con prefijo `cat:` en Redis.
+// Cache-Aside (patrón cloud de Catálogo, 8.3): claves con prefijo `cat:` en Redis.
+// ESC-CAT-03 (rendimiento), iteración 6 del ADD, DEC-45: invalidar al escribir + TTL.
 export const TTL_FICHA_SEGUNDOS = 60;
 export const TTL_CATEGORIAS_SEGUNDOS = 600;
 export const CACHE_CATEGORIAS = 'cat:categorias';
+export const TAMANO_PAGINA_CATEGORIA = 24;
 export const claveFicha = (productoId: string) => `cat:producto:${productoId}`;
 
 export class ConsultasCatalogo {
@@ -48,6 +51,20 @@ export class ConsultasCatalogo {
     const ids = validarProductoIds(productoIds);
     const productos = await this.uow.leer((tx) => tx.productos.buscarPorIds(ids));
     return productos.map((p) => aItemPrecioStock(aPrecioStock(p)));
+  }
+
+  // Navegación por categorías (RF-CAT-06): es lo que la web muestra cuando la búsqueda está en modo
+  // degradado (ESC-CAT-01). Lee PostgreSQL, no OpenSearch; cada ficha que se abre usa la caché.
+  async productosDeCategoria(categoriaId: string, pagina: unknown): Promise<FichaProducto[]> {
+    const id = validarUuid(categoriaId, 'categoriaId');
+    const numero = Number(pagina ?? 1);
+    if (!Number.isInteger(numero) || numero < 1) {
+      throw new SolicitudInvalidaError('pagina debe ser un entero mayor que 0');
+    }
+    const productos = await this.uow.leer((tx) =>
+      tx.productos.visiblesPorCategoria(id, numero, TAMANO_PAGINA_CATEGORIA),
+    );
+    return productos.map(aFicha);
   }
 
   async misPublicaciones(vendedorId: string): Promise<FichaProducto[]> {

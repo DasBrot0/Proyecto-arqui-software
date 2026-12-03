@@ -25,6 +25,8 @@ export interface Subpedido {
   subtotalCentimos: number;
   envioCentimos: number;
   plazoDias: number;
+  // true si el envío se cobró con la tarifa de respaldo porque Logística no respondió (ESC-PED-01)
+  tarifaRespaldo?: boolean;
   items: Item[];
 }
 

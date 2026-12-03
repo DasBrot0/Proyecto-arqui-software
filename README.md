@@ -33,7 +33,7 @@ Microservicios Node.js 22 + TypeScript + Express en AWS ECS Fargate; RabbitMQ (A
 
 ```text
 .
-├── docker-compose.yml     # infraestructura local y perfil app con todos los servicios
+├── docker-compose.yml     # entorno local completo (ver DESPLIEGUE-LOCAL.md)
 ├── package.json           # npm workspaces: servicios/*, frontend/*
 ├── contratos/             # JSON Schema de eventos y OpenAPI de las APIs entre módulos
 ├── frontend/              # web-qhatu, backoffice
@@ -41,7 +41,7 @@ Microservicios Node.js 22 + TypeScript + Express en AWS ECS Fargate; RabbitMQ (A
 │                          # svc-vendedores, svc-catalogo, svc-busqueda, svc-logistica,
 │                          # svc-pagos, svc-asistente, catalogo-mcp, svc-tiempo-real
 ├── infra/
-│   ├── local/             # script que crea las bases del PostgreSQL local
+│   ├── local/             # bases del PostgreSQL local, nginx (gateway local), archivos de couriers y demos
 │   ├── observabilidad/    # Prometheus, Alertmanager y Grafana (demo)
 │   └── terraform/         # módulos y entornos (produccion, staging, demo)
 ├── docs/despliegue/       # guía de despliegue en AWS
@@ -52,27 +52,22 @@ Cada servicio tiene la misma estructura interna: `src/{config,api,dominio,adapta
 
 ## Documentación
 
+- [Despliegue local con Docker Compose](DESPLIEGUE-LOCAL.md): sin cuentas de nube; demo por patrón y escenario.
 - [Guía de despliegue en AWS](docs/despliegue/README.md): costos, primer despliegue con Terraform, verificación y cómo destruir todo.
 - [Contratos](contratos/README.md): eventos y APIs entre módulos.
 
 ## Entorno local
 
-Requiere Node.js 22 (`nvm use` lee `.nvmrc`) y Docker.
+**Guía completa: [DESPLIEGUE-LOCAL.md](DESPLIEGUE-LOCAL.md)** (requisitos, puertos, verificación de salud, demo de cada funcionalidad, patrón y escenario, y limitaciones del entorno local frente a AWS).
+
+Todo el sistema corre en Docker Compose sin cuentas de nube: cada servicio administrado de AWS tiene un sustituto local (PostgreSQL, Redis, RabbitMQ y OpenSearch en contenedores; nginx como API Gateway; servidor `ws` en lugar de la WebSocket API; volumen en lugar de S3; adaptadores simulados para SES, WhatsApp, pasarela, couriers y Bedrock). La opción nube no cambia: los mismos puertos se conectan a los servicios de AWS por variables de entorno ([docs/despliegue](docs/despliegue/README.md)).
 
 ```bash
-docker compose up -d     # PostgreSQL (bases pedidos, vendedores, catalogo, logistica y pagos), Redis, RabbitMQ y OpenSearch
-npm install              # instala los workspaces
+docker compose up -d --build                                # todo: infraestructura, servicios y frontend
+docker compose up -d postgres redis rabbitmq opensearch     # solo infraestructura (para npm run dev)
 ```
 
-Flujo completo de compra protegida (todos los servicios, perfil `app`):
-
-```bash
-docker compose --profile app up -d --build
-```
-
-Puertos de los servicios: catálogo 3000, pedidos 3002, logística 3004, pagos 3005, vendedores 3006, búsqueda 3007, asistente 3008, tiempo real 3009 (HTTP) y 3010 (WebSocket local: `ws://localhost:3010/?usuarioId=<uuid>`). El Ambassador escucha en 9100 dentro de la red de `svc-notificaciones` y `catalogo-mcp` en 9200 solo dentro de la red de compose (no se publica: el 9200 del host es OpenSearch). En local el asistente usa el modelo simulado (`MODELO_LENGUAJE=simulado`) y la búsqueda el generador de embeddings simulado; con `ASISTENTE_HABILITADO=false docker compose --profile app up -d svc-asistente` se apaga el asistente (503). El importador de couriers se ejecuta con `docker compose --profile importador run --rm logistica-importador`. El perfil `observabilidad` (Prometheus, Alertmanager, Grafana) sigue igual.
-
-Puertos: PostgreSQL 5432, Redis 6379, RabbitMQ 5672 (consola en http://localhost:15672, usuario y clave `qhatu`), OpenSearch 9200.
+Web Qhatu en http://localhost:8080 y back-office en http://localhost:8081. Puertos de los servicios: catálogo 3000, pedidos 3002, logística 3004, pagos 3005, vendedores 3006, búsqueda 3007, asistente 3008, tiempo real 3009 (HTTP) y 3010 (WebSocket local: `ws://localhost:3010/?usuarioId=<uuid>`). PostgreSQL 5432, Redis 6379, RabbitMQ 5672 (consola en http://localhost:15672, usuario y clave `qhatu`), OpenSearch 9200. Perfiles opcionales: `observabilidad` (Prometheus, Alertmanager, Grafana) e `importador` (`docker compose --profile importador run --rm logistica-importador`). `docker compose --profile app ...` sigue funcionando (ya no hace falta).
 
 Los contenedores de la aplicación corren como en Fargate: sistema de archivos de solo lectura con `/tmp` efímero, `cap_drop: [ALL]` y `no-new-privileges`. Las imágenes se construyen con el contexto en la raíz del monorepo (`docker build -f servicios/<servicio>/Dockerfile .`) para usar el `package-lock.json` común con `npm ci` y copiar `contratos/eventos`.
 

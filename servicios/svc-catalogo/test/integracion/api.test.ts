@@ -136,6 +136,20 @@ describe('Ficha de producto y categorías (Cache-Aside)', () => {
     expect(mias.body.items).toHaveLength(1);
   });
 
+  it('ESC-CAT-01: lista los productos visibles de una categoría sin el motor de búsqueda', async () => {
+    const { app } = entorno();
+    const res = await request(app).get(`/v1/categorias/${CATEGORIA_DEMO}/productos`);
+    expect(res.status).toBe(200);
+    const ids = res.body.items.map((p: { productoId: string }) => p.productoId);
+    expect(ids.sort()).toEqual([CON_STOCK, AGOTADO]); // el inactivo no aparece
+    expect((await request(app).get('/v1/categorias/abc/productos')).status).toBe(400);
+    expect(
+      (await request(app).get(`/v1/categorias/${CATEGORIA_DEMO}/productos?pagina=0`)).status,
+    ).toBe(400);
+    const vacia = await request(app).get(`/v1/categorias/${CATEGORIA_DEMO}/productos?pagina=2`);
+    expect(vacia.body.items).toEqual([]);
+  });
+
   it('el árbol de categorías se cachea y se invalida al cambiar una categoría', async () => {
     const { app, cache } = entorno();
     const arbol = await request(app).get('/v1/categorias');

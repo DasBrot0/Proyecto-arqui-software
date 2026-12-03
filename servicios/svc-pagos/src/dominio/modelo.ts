@@ -21,6 +21,9 @@ export interface Cobro {
   creadoEn: Date;
   actualizadoEn: Date;
   confirmadoEn: Date | null;
+  // Sigue pendiente pasado el tiempo máximo de verificación (5 min): alerta y revisión manual;
+  // la verificación automática ya no lo consulta y lo cierra la conciliación (ADR-TAC-PAG-01).
+  revisionManualDesde: Date | null;
 }
 
 // Retención del monto de cada subpedido (custodia del pago protegido, RF-PAG-04)

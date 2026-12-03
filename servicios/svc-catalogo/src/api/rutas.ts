@@ -56,6 +56,11 @@ export function rutasProductos(consultas: ConsultasCatalogo, comandos: ComandosP
     res.json({ categorias: await consultas.categorias() });
   });
 
+  // Productos visibles de una categoría (navegación sin el motor de búsqueda, ESC-CAT-01)
+  router.get('/categorias/:id/productos', async (req, res) => {
+    res.json({ items: await consultas.productosDeCategoria(req.params.id, req.query.pagina) });
+  });
+
   router.post('/categorias', async (req, res) => {
     exigirAdmin(req);
     res.status(201).json(await comandos.guardarCategoria(req.body ?? {}));

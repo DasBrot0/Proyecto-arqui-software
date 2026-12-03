@@ -107,6 +107,15 @@ function transaccion(c: Ejecutor, validador?: ValidadorEventos): Transaccion {
           tamano,
           (pagina - 1) * tamano,
         ]),
+      // Misma regla que esVisible(); usa el índice producto_categoria (003_navegacion_categorias.sql)
+      visiblesPorCategoria: (categoriaId, pagina, tamano) =>
+        productos(
+          `SELECT ${COLUMNAS} FROM producto
+           WHERE categoria_id = $1 AND activo AND NOT oculto_por_suspension
+             AND estado_moderacion = 'publicado'
+           ORDER BY actualizado_en DESC LIMIT $2 OFFSET $3`,
+          [categoriaId, tamano, (pagina - 1) * tamano],
+        ),
       guardar: async (p) => {
         await c.query(SQL_GUARDAR_PRODUCTO, [
           p.id,

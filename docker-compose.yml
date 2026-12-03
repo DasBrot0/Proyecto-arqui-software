@@ -1,7 +1,20 @@
-# Entorno local de Qhatu: SOLO para desarrollo (sin seguridad ni persistencia de producción).
+# Entorno local de Qhatu: SOLO para desarrollo y demo (sin seguridad ni persistencia de producción).
+# No necesita cuentas de nube: cada servicio administrado de AWS tiene aquí un sustituto local
+# (ver DESPLIEGUE-LOCAL.md):
+#   RDS PostgreSQL -> postgres | ElastiCache Redis -> redis | Amazon MQ -> rabbitmq
+#   OpenSearch Service -> opensearch | API Gateway HTTP -> nginx de web-qhatu/backoffice
+#   API Gateway WebSocket -> servidor ws de svc-tiempo-real (3010) | S3 -> volumen cargas-catalogo
+#   SES / WhatsApp / pasarela / couriers / Bedrock -> adaptadores simulados (mismos puertos)
+#   Cognito -> cabeceras X-Usuario-Id / X-Rol | Secrets Manager -> variables de entorno de desarrollo
+#   CloudWatch -> Prometheus, Alertmanager y Grafana (perfil observabilidad)
+#
+#   docker compose up -d --build                          # todo el sistema
+#   docker compose up -d postgres redis rabbitmq opensearch   # solo infraestructura (npm run dev)
+#   docker compose --profile observabilidad up -d         # + Prometheus, Alertmanager y Grafana
+#   docker compose --profile importador run --rm logistica-importador
 name: qhatu
 
-# Fragmentos comunes de los servicios de la aplicación (perfil app)
+# Fragmentos comunes de los servicios de la aplicación
 x-entorno-comun: &entorno-comun
   PORT: '3000'
   RABBITMQ_URL: amqp://qhatu:qhatu@rabbitmq:5672
@@ -29,6 +42,7 @@ x-contexto: &contexto
   context: .
 
 services:
+  # ---------------------------------------------------------------- Infraestructura
   postgres:
     image: postgres:16
     environment:
@@ -50,8 +64,7 @@ services:
   redis:
     image: redis:7
     ports:
-      - '6379:6379'
-
+      - '${REDIS_PUERTO:-6379}:6379'
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
@@ -73,69 +86,6 @@ services:
       timeout: 5s
       retries: 10
 
-    healthcheck:
-      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
-  svc-pedidos:
-    profiles: [app]
-    build:
-      context: .
-      dockerfile: servicios/svc-pedidos/Dockerfile
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
-    environment:
-      DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/pedidos
-      REDIS_URL: redis://redis:6379
-      RABBITMQ_URL: amqp://qhatu:qhatu@rabbitmq:5672
-      CATALOGO_URL: ${CATALOGO_URL:-http://host.docker.internal:3000}
-      LOGISTICA_URL: ${LOGISTICA_URL:-http://host.docker.internal:3004}
-      PAGOS_URL: ${PAGOS_URL:-http://host.docker.internal:3005}
-    ports: ['127.0.0.1:3002:3000']
-
-  preparar-notificaciones:
-    profiles: [app]
-    image: postgres:16
-    depends_on:
-      postgres: { condition: service_healthy }
-    environment:
-      PGPASSWORD: qhatu
-      NOTIFICACIONES_DB_PASSWORD: ${NOTIFICACIONES_DB_PASSWORD:-worker-local}
-    volumes:
-      - ./infra/local/postgres/preparar-notificaciones.sql:/init.sql:ro
-    command: [psql, -h, postgres, -U, qhatu, -d, pedidos, -f, /init.sql]
-
-  svc-notificaciones:
-    profiles: [app]
-    build:
-      context: .
-      dockerfile: servicios/svc-notificaciones/Dockerfile
-    depends_on:
-      preparar-notificaciones: { condition: service_completed_successfully }
-      rabbitmq: { condition: service_healthy }
-    environment:
-      DATABASE_URL: postgres://qhatu_notificaciones:${NOTIFICACIONES_DB_PASSWORD:-worker-local}@postgres:5432/pedidos
-      RABBITMQ_URL: amqp://qhatu:qhatu@rabbitmq:5672
-      PEDIDOS_URL: http://svc-pedidos:3000
-      AMBASSADOR_URL: http://localhost:9100
-      NODE_OPTIONS: --dns-result-order=ipv4first
-
-  notificaciones-ambassador:
-    profiles: [app]
-    build:
-      context: .
-      dockerfile: servicios/notificaciones-ambassador/Dockerfile
-    network_mode: service:svc-notificaciones
-    environment:
-      PORT: '9100'
-      WHATSAPP_MODO: simulado
-      CORREO_MODO: simulado
-      SIMULADO_PORCENTAJE_FALLAS: ${AMBASSADOR_PORCENTAJE_FALLAS:-0}
-
   opensearch:
     image: opensearchproject/opensearch:2
     environment:
@@ -149,13 +99,36 @@ services:
         hard: -1
     ports:
       - '9200:9200'
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fs http://localhost:9200/_cluster/health || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 30
 
-  # --- Aplicación completa (flujo de compra protegida): docker compose --profile app up -d --build ---
+  # Prepara los volúmenes compartidos para el usuario node (uid 1000) de las imágenes.
+  preparar-volumenes:
+    image: busybox:1.36
+    command: ['sh', '-c', 'chown -R 1000:1000 /cargas']
+    volumes:
+      - cargas-catalogo:/cargas
+
+  # Rol y esquema propios del worker de notificaciones dentro de la base pedidos
+  preparar-notificaciones:
+    image: postgres:16
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      PGPASSWORD: qhatu
+      NOTIFICACIONES_DB_PASSWORD: ${NOTIFICACIONES_DB_PASSWORD:-worker-local}
+    volumes:
+      - ./infra/local/postgres/preparar-notificaciones.sql:/init.sql:ro
+    command: [psql, -h, postgres, -U, qhatu, -d, pedidos, -f, /init.sql]
+
+  # ---------------------------------------------------------------- Aplicación
   # Cada servicio escucha en 3000 dentro de su contenedor (salvo el ambassador, 9100, y
   # catalogo-mcp, 9200, que no se publica: el 9200 del host es OpenSearch).
 
   svc-catalogo:
-    profiles: [observabilidad, app]
     build:
       <<: *contexto
       dockerfile: servicios/svc-catalogo/Dockerfile
@@ -163,17 +136,23 @@ services:
     environment:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/catalogo
-      REDIS_URL: redis://redis:6379
-      CARGAS_DIRECTORIO: /tmp/qhatu-cargas
+      # Cache-Aside (cat:producto:{id} 60 s, cat:categorias 600 s). Vacío = sin caché (comparación)
+      REDIS_URL: ${CATALOGO_REDIS_URL-redis://redis:6379}
+      # Sustituto local de S3 (bucket qhatu-catalogo-cargas): volumen compartido con el worker
+      CARGAS_DIRECTORIO: /cargas
       PORCENTAJE_FALLAS: ${PORCENTAJE_FALLAS:-0} # simula fallas de la base para probar alertas
-    depends_on: *depende-infra
+    depends_on:
+      <<: *depende-infra
+      redis: { condition: service_healthy }
+      preparar-volumenes: { condition: service_completed_successfully }
+    volumes:
+      - cargas-catalogo:/cargas
     ports:
       - '3000:3000'
 
   # Worker de cargas masivas (pipe-and-filter): misma imagen, otro comando. Sin HTTP: el HEALTHCHECK
   # de la imagen revisa el latido que el worker escribe en /tmp en cada ciclo.
   svc-catalogo-worker:
-    profiles: [app]
     build:
       <<: *contexto
       dockerfile: servicios/svc-catalogo/Dockerfile
@@ -183,11 +162,14 @@ services:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/catalogo
       REDIS_URL: redis://redis:6379
-      CARGAS_DIRECTORIO: /tmp/qhatu-cargas
-    depends_on: *depende-infra
+      CARGAS_DIRECTORIO: /cargas
+    depends_on:
+      svc-catalogo: { condition: service_healthy } # aplica las migraciones primero
+      preparar-volumenes: { condition: service_completed_successfully }
+    volumes:
+      - cargas-catalogo:/cargas
 
   svc-busqueda:
-    profiles: [app]
     build:
       <<: *contexto
       dockerfile: servicios/svc-busqueda/Dockerfile
@@ -197,12 +179,14 @@ services:
       OPENSEARCH_URL: http://opensearch:9200
       CATALOGO_URL: http://svc-catalogo:3000
       GENERADOR_EMBEDDINGS: simulado # bedrock en AWS (Titan Text Embeddings v2)
-    depends_on: *depende-infra
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      opensearch: { condition: service_healthy }
+      svc-catalogo: { condition: service_healthy }
     ports:
       - '3007:3000'
 
   svc-pedidos:
-    profiles: [app]
     build:
       <<: *contexto
       dockerfile: servicios/svc-pedidos/Dockerfile
@@ -214,28 +198,32 @@ services:
       CATALOGO_URL: http://svc-catalogo:3000
       LOGISTICA_URL: http://svc-logistica:3000
       PAGOS_URL: http://svc-pagos:3000
-      DISTRITO_ORIGEN: Lima
+      DISTRITO_ORIGEN: Miraflores
+      TARIFAS_RESPALDO: Miraflores=10.00,Surco=12.00,San Isidro=10.00
       TARIFA_RESPALDO_POR_DEFECTO: '15.00'
-    depends_on: *depende-infra
+    depends_on:
+      <<: *depende-infra
+      redis: { condition: service_healthy }
     ports:
-      - '3002:3000'
+      - '127.0.0.1:3002:3000'
 
   # Worker de notificaciones + su sidecar Ambassador (misma red: el worker llama a localhost:9100)
   svc-notificaciones:
-    profiles: [app]
     build:
       <<: *contexto
       dockerfile: servicios/svc-notificaciones/Dockerfile
     <<: *seguridad
     environment:
       <<: *entorno-comun
-      DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/pedidos
+      DATABASE_URL: postgres://qhatu_notificaciones:${NOTIFICACIONES_DB_PASSWORD:-worker-local}@postgres:5432/pedidos
       PEDIDOS_URL: http://svc-pedidos:3000
       AMBASSADOR_URL: http://localhost:9100
-    depends_on: *depende-infra
+      NODE_OPTIONS: --dns-result-order=ipv4first
+    depends_on:
+      preparar-notificaciones: { condition: service_completed_successfully }
+      rabbitmq: { condition: service_healthy }
 
   notificaciones-ambassador:
-    profiles: [app]
     build:
       <<: *contexto
       dockerfile: servicios/notificaciones-ambassador/Dockerfile
@@ -244,11 +232,14 @@ services:
     environment:
       PORT: '9100'
       WHATSAPP_MODO: simulado
+      # Correo simulado en local. En AWS: CORREO_MODO=ses (SDK de SES v2, rol de la tarea). LocalStack
+      # Community no implementa sesv2, así que el adaptador real solo se prueba con pruebas unitarias.
       CORREO_MODO: simulado
       SIMULADO_PORCENTAJE_FALLAS: ${AMBASSADOR_PORCENTAJE_FALLAS:-0}
+    depends_on:
+      - svc-notificaciones
 
   svc-vendedores:
-    profiles: [app]
     build:
       <<: *contexto
       dockerfile: servicios/svc-vendedores/Dockerfile
@@ -259,12 +250,16 @@ services:
       REDIS_URL: redis://redis:6379
       CLAVE_MAESTRA_DOCUMENTOS: solo-desarrollo-cambiar-esta-clave # en AWS: Secrets Manager
       DIAS_PERIODO_RECLAMO: '7'
+      PROVEEDOR_IDENTIDAD_FALLAS: ${PROVEEDOR_IDENTIDAD_FALLAS:-0}
+      PROVEEDOR_IDENTIDAD: ${PROVEEDOR_IDENTIDAD:-simulado} # ESC-VEN-10: simulado | http
+      PROVEEDOR_IDENTIDAD_URL: ${PROVEEDOR_IDENTIDAD_URL:-http://host.docker.internal:4010}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway' # proveedor HTTP simulado en el host (Linux)
     depends_on: *depende-infra
     ports:
       - '3006:3000'
 
   svc-logistica:
-    profiles: [app]
     build:
       <<: *contexto
       dockerfile: servicios/svc-logistica/Dockerfile
@@ -273,12 +268,14 @@ services:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/logistica
       CLAVE_MAESTRA_DATOS: solo-desarrollo-cambiar-esta-clave # en AWS: Secrets Manager
-      SECRETOS_WEBHOOK_COURIERS: courier-rapido=desarrollo-rapido,courier-andino=desarrollo-andino
+      SECRETOS_WEBHOOK_COURIERS: courier-rapido=desarrollo-rapido,courier-andino=desarrollo-andino,courier-provincia=desarrollo-provincia
+      COURIERS_PORCENTAJE_FALLAS: ${COURIERS_PORCENTAJE_FALLAS:-0}
+      COURIERS_FALLAS: ${COURIERS_FALLAS:-} # por courier, p. ej. courier-provincia=100 (ESC-LOG-01)
     depends_on: *depende-infra
     ports:
       - '3004:3000'
 
-  # Importador de archivos de couriers (pipe-and-filter); en AWS es una tarea programada.
+  # Importador de archivos de couriers (pipe-and-filter); en AWS es una tarea programada (SFTP).
   # Proceso de una sola ejecución sin HTTP: sin verificación de salud.
   logistica-importador:
     profiles: [importador]
@@ -299,7 +296,6 @@ services:
     depends_on: *depende-infra
 
   svc-pagos:
-    profiles: [app]
     build:
       <<: *contexto
       dockerfile: servicios/svc-pagos/Dockerfile
@@ -307,20 +303,21 @@ services:
     environment:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/pagos
-      PASARELA_ADAPTADOR: simulada
+      PASARELA_ADAPTADOR: simulada # mercadopago en producción (token desde Secrets Manager)
       PASARELA_SECRETO_WEBHOOK: solo-desarrollo-webhook
-      PASARELA_SIMULADA_RESULTADO: aprobado
+      PASARELA_SIMULADA_RESULTADO: ${PASARELA_SIMULADA_RESULTADO:-aprobado}
       PASARELA_SIMULADA_WEBHOOK_URL: http://localhost:3000/v1/webhooks/pasarela
+      # ESC-PAG-01: >10000 simula que la pasarela cobra pero no responde a tiempo
+      PASARELA_SIMULADA_RETRASO_COBRO_MS: ${PASARELA_SIMULADA_RETRASO_COBRO_MS:-0}
+      # ESC-PAG-01: revisión manual a los 5 min (bajar a 60000 para la demo)
+      COBRO_TIEMPO_MAXIMO_VERIFICACION_MS: ${COBRO_TIEMPO_MAXIMO_VERIFICACION_MS:-300000}
       DIAS_PERIODO_RECLAMO: '7'
     depends_on: *depende-infra
     ports:
       - '3005:3000'
 
-  # --- Ampliación (temas individuales 2) ---
-
   # Servidor MCP del catálogo (4 herramientas de solo lectura). Solo red interna: no se publica.
   catalogo-mcp:
-    profiles: [app]
     build:
       <<: *contexto
       dockerfile: servicios/catalogo-mcp/Dockerfile
@@ -335,7 +332,6 @@ services:
 
   # Asistente de compra (agente + cliente MCP). En AWS: MODELO_LENGUAJE=bedrock.
   svc-asistente:
-    profiles: [app]
     build:
       <<: *contexto
       dockerfile: servicios/svc-asistente/Dockerfile
@@ -354,29 +350,59 @@ services:
     ports:
       - '3008:3000'
 
-  # Avisos en vivo. En local el canal es un servidor ws (3010) en lugar de la WebSocket API:
+  # Avisos en vivo. En local el canal es un servidor ws (3010) en lugar de la API Gateway
+  # WebSocket API, y la identidad se toma de ?usuarioId= en lugar del JWT de Cognito:
   # ws://localhost:3010/?usuarioId=<uuid>
   svc-tiempo-real:
-    profiles: [app]
     build:
       <<: *contexto
       dockerfile: servicios/svc-tiempo-real/Dockerfile
     <<: *seguridad
     environment:
       <<: *entorno-comun
-      CANAL_TIEMPO_REAL: local
+      CANAL_TIEMPO_REAL: local # apigateway en AWS (requiere APIGW_ENDPOINT_CONEXIONES)
       PUERTO_WS_LOCAL: '3010'
       REDIS_URL: redis://redis:6379
     depends_on:
-      rabbitmq:
-        condition: service_healthy
-      redis:
-        condition: service_started
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
     ports:
       - '3009:3000'
       - '3010:3010'
 
-  # --- Observabilidad (demo): docker compose --profile observabilidad up -d --build ---
+  # ---------------------------------------------------------------- Frontend
+  # Build estático de Vite servido por nginx; nginx hace de API Gateway local (/v1/* -> servicio).
+  web-qhatu:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        APP: web-qhatu
+    volumes:
+      - ./infra/local/nginx/web-qhatu.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - svc-catalogo
+      - svc-busqueda
+      - svc-pedidos
+      - svc-asistente
+      - svc-tiempo-real
+    ports:
+      - '8080:80'
+
+  backoffice:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        APP: backoffice
+    volumes:
+      - ./infra/local/nginx/backoffice.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - svc-vendedores
+    ports:
+      - '8081:80'
+
+  # --- Observabilidad (demo): docker compose --profile observabilidad up -d ---
   # Ver infra/observabilidad/README.md
 
   prometheus:
@@ -417,3 +443,4 @@ services:
 
 volumes:
   postgres-datos:
+  cargas-catalogo:

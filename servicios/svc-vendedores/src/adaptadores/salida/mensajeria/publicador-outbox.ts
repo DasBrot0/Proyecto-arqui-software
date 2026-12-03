@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { log } from '../../../observabilidad/log';
 import { declararExchange, EXCHANGE_EVENTOS } from './topologia';
 
+// ESC-VEN-07 (ADR-TAC-VEN-07): publica DisputaResuelta en 5 s o menos (INTERVALO_OUTBOX_MS).
 // Publicador del outbox: lee los eventos pendientes con FOR UPDATE SKIP LOCKED (funciona con
 // varias tareas a la vez), los publica con confirmación del broker y los marca como publicados.
 // Si RabbitMQ no está disponible, los eventos quedan en la tabla y se reintenta en el próximo ciclo.

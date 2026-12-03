@@ -171,6 +171,7 @@ export class ComandosProductos {
       await registrarProductoActualizado(tx.outbox, nuevo, correlationId ?? productoId);
       return nuevo;
     });
+    // Cache-Aside (ESC-CAT-03, DEC-45): borra la ficha después del commit del outbox.
     await this.cache.invalidar(claveFicha(productoId));
     return producto;
   }

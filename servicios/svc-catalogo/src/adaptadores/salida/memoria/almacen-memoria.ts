@@ -1,4 +1,9 @@
-import type { Categoria, ProductoCatalogo, ReglaModeracion } from '../../../dominio/catalogo';
+import {
+  esVisible,
+  type Categoria,
+  type ProductoCatalogo,
+  type ReglaModeracion,
+} from '../../../dominio/catalogo';
 import type { EventoDominio } from '../../../dominio/eventos';
 import type {
   AlmacenArchivos,
@@ -130,6 +135,13 @@ export class AlmacenCatalogoMemoria implements UnidadDeTrabajo {
           copia([...d().productos.values()].filter((p) => p.vendedorId === vendedorId)),
         listar: async (pagina, tamano) =>
           copia([...d().productos.values()].slice((pagina - 1) * tamano, pagina * tamano)),
+        visiblesPorCategoria: async (categoriaId, pagina, tamano) =>
+          copia(
+            [...d().productos.values()]
+              .filter((p) => p.categoriaId === categoriaId && esVisible(p))
+              .sort((a, b) => b.actualizadoEn.getTime() - a.actualizadoEn.getTime())
+              .slice((pagina - 1) * tamano, pagina * tamano),
+          ),
         guardar: async (p) => void d().productos.set(p.id, copia(p)),
         descontarStock: async (id, cantidad) => {
           const p = d().productos.get(id);

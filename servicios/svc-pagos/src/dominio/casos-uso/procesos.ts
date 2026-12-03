@@ -91,7 +91,7 @@ export class LiberarFondos {
   }
 }
 
-// Liquidación semanal (ESC-PAG-04): genera una orden de transferencia por vendedor con saldo
+// Liquidación semanal (ESC-PAG-04, ADR-TAC-PAG-04: cada lote en su propia transacción): genera una orden de transferencia por vendedor con saldo
 // positivo, en lotes de 500. Un saldo negativo (ajuste por un reembolso posterior a la liberación)
 // no se transfiere y se compensa con lo que se libere después.
 export class LiquidarVendedores {

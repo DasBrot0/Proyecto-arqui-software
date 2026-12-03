@@ -16,3 +16,16 @@ scrape_configs:
     metrics_path: /metricas
     static_configs:
       - targets: ['svc-catalogo:3000']
+  # Resto de servicios con GET /metricas en el entorno local completo (docker compose up)
+  - job_name: servicios-qhatu
+    metrics_path: /metricas
+    static_configs:
+      - targets:
+          - 'svc-pedidos:3000'
+          - 'svc-busqueda:3000'
+          - 'svc-pagos:3000'
+          - 'svc-tiempo-real:3000'
+          - 'svc-asistente:3000'
+          - 'svc-notificaciones:3000'
+          - 'svc-logistica:3000'
+          - 'svc-vendedores:3000'

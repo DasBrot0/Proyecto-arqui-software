@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { aCentimos } from '../dinero';
-import { ConflictoError, ServicioNoDisponibleError, SolicitudInvalidaError } from '../errores';
+import {
+  ConflictoError,
+  PrecioNoCoincideError,
+  ServicioNoDisponibleError,
+  SolicitudInvalidaError,
+} from '../errores';
+import { log } from '../../observabilidad/log';
+import { precioNoCoincide } from '../../observabilidad/metricas';
 import type { Contacto, DireccionEntrega, Item, Pedido, Subpedido } from '../pedido';
 import { subtotalDe } from '../pedido';
 import type {
@@ -59,6 +66,8 @@ function validarSolicitud(s: SolicitudCheckout): void {
 // Checkout (RF-PED-03 a RF-PED-05, ADR-PED-02): recalcula el precio con el Catálogo sin aceptar
 // el precio del cliente, cotiza el envío por subpedido, crea el pedido con un subpedido por
 // vendedor e inicia el cobro con Idempotency-Key = pedidoId. El resultado llega por eventos.
+// ESC-PED-05 (Seguridad) · ADR-TAC-PED-05 (verificar integridad de mensajes) · DEC-42 (9.5,
+// iteración 5): el monto se recalcula con el Catálogo y una diferencia se rechaza con 409.
 export class Checkout {
   constructor(private readonly d: DependenciasCheckout) {}
 
@@ -116,6 +125,7 @@ export class Checkout {
   private async armarPedido(s: SolicitudCheckout, solicitados: ItemSolicitado[]): Promise<Pedido> {
     const precios = await this.d.catalogo.consultar(solicitados.map((i) => i.productoId));
     const porVendedor = new Map<string, Item[]>();
+    const diferencias: PrecioNoCoincideError['preciosVigentes'] = [];
     for (const sol of solicitados) {
       const vigente = precios.find((p) => p.productoId === sol.productoId);
       if (!vigente || vigente.estado === 'no_disponible') {
@@ -127,9 +137,12 @@ export class Checkout {
       const precioVigente = aCentimos(vigente.precio);
       if (sol.precio !== undefined && aCentimos(sol.precio) !== precioVigente) {
         // ESC-PED-05: el precio enviado por el cliente no coincide con el vigente
-        throw new ConflictoError(
-          `El precio del producto ${sol.productoId} cambió: el vigente es ${vigente.precio}`,
-        );
+        diferencias.push({
+          productoId: sol.productoId,
+          precioEnviado: String(sol.precio),
+          precioVigente: vigente.precio,
+        });
+        continue;
       }
       if (!vigente.vendedorId) {
         throw new ServicioNoDisponibleError('Catálogo no informó el vendedor del producto');
@@ -141,6 +154,17 @@ export class Checkout {
         precioUnitarioCentimos: precioVigente,
       });
       porVendedor.set(vigente.vendedorId, items);
+    }
+
+    if (diferencias.length > 0) {
+      // Se rechaza antes de crear nada: 0 pedidos y 0 cobros con un precio distinto al vigente
+      precioNoCoincide.inc();
+      log('warn', 'Precio enviado distinto al vigente; checkout rechazado', {
+        evento: 'precio_no_coincide',
+        compradorId: s.compradorId,
+        diferencias,
+      });
+      throw new PrecioNoCoincideError(diferencias);
     }
 
     const pedidoId = randomUUID();
@@ -159,6 +183,7 @@ export class Checkout {
         subtotalCentimos: subtotalDe(items),
         envioCentimos: cotizacion.costoCentimos,
         plazoDias: cotizacion.plazoDias,
+        tarifaRespaldo: cotizacion.tarifaRespaldo === true,
         items,
       });
     }

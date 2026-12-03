@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import type { CifradorDocumentos } from '../../../dominio/puertos';
 
+// ESC-VEN-11 (seguridad): una copia robada de la base no tiene DNI/RUC legibles y la etiqueta
+// GCM detecta cualquier alteración al descifrar. Táctica «Cifrar datos», DEC-39.
 // Cifrado por campo AES-256-GCM (ADR-TAC-VEN-11). En producción la clave maestra se lee de
 // AWS Secrets Manager (SECRETO_CLAVE_MAESTRA); en desarrollo, de CLAVE_MAESTRA_DOCUMENTOS.
 // De la clave maestra se derivan dos claves: una para cifrar y otra para el índice ciego.

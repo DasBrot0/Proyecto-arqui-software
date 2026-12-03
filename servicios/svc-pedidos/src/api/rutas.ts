@@ -29,6 +29,7 @@ function aRespuestaSubpedido(sp: Subpedido) {
     subtotal: aSoles(sp.subtotalCentimos),
     envio: aSoles(sp.envioCentimos),
     plazoDias: sp.plazoDias,
+    tarifaRespaldo: sp.tarifaRespaldo ?? false,
     items: sp.items.map((i) => ({
       productoId: i.productoId,
       cantidad: i.cantidad,

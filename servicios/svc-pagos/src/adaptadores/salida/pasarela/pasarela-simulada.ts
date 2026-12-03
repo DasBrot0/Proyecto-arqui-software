@@ -1,7 +1,15 @@
-import { createHash } from 'node:crypto';
-import { firmarCuerpo } from '../../../dominio/firma-webhook';
-import type { EstadoPasarela, PasarelaPagos, ResultadoReporte } from '../../../dominio/puertos';
+import { createHash, randomUUID } from 'node:crypto';
+import type {
+  ConsultaCobro,
+  EstadoConsultado,
+  EstadoPasarela,
+  NotificacionWebhook,
+  PasarelaPagos,
+  ResultadoReporte,
+  ResultadoWebhook,
+} from '../../../dominio/puertos';
 import { log } from '../../../observabilidad/log';
+import { firmarXSignature, verificarXSignature } from './x-signature';
 
 export interface OpcionesPasarelaSimulada {
   resultado?: EstadoPasarela; // estado con el que responde consultarEstado
@@ -9,6 +17,9 @@ export interface OpcionesPasarelaSimulada {
   secretoWebhook?: string;
   retrasoWebhookMs?: number;
   fallarReembolsos?: number; // cuántos reembolsos fallan antes de funcionar (pruebas)
+  // ESC-PAG-01: la pasarela registra el cargo, pero su respuesta (y el webhook) tardan este tiempo.
+  // Con un valor mayor que el tiempo de espera (10 s) simula «la pasarela no responde».
+  retrasoCobroMs?: number;
 }
 
 interface CobroSimulado {
@@ -18,11 +29,14 @@ interface CobroSimulado {
 }
 
 // Adaptador simulado del puerto PasarelaPagos para desarrollo y pruebas. Se elige con
-// PASARELA_ADAPTADOR=simulada. Deduplica cobros y reembolsos por clave idempotente como la real.
+// PASARELA_ADAPTADOR=simulada. Deduplica cobros y reembolsos por clave idempotente como la real y
+// firma sus webhooks con el mismo esquema `x-signature` (ts + v1) que Mercado Pago.
 export class PasarelaSimulada implements PasarelaPagos {
   readonly nombre = 'simulada';
   readonly cobros = new Map<string, CobroSimulado>();
   readonly reembolsos = new Map<string, { reembolsoId: string; montoCentimos: number }>();
+  // Cantidad de cargos realmente creados (evidencia de «0 cobros duplicados»)
+  cargosCreados = 0;
   private fallosRestantes: number;
 
   constructor(private readonly opciones: OpcionesPasarelaSimulada = {}) {
@@ -40,22 +54,35 @@ export class PasarelaSimulada implements PasarelaPagos {
     idempotencyKey: string;
   }): Promise<{ referencia: string; urlPago?: string }> {
     const referencia = `sim-${s.idempotencyKey}`;
+    const retraso = this.opciones.retrasoCobroMs ?? 0;
     if (!this.cobros.has(referencia)) {
       this.cobros.set(referencia, {
         referencia,
         montoCentimos: s.montoCentimos,
         creadoEn: new Date(),
       });
-      this.notificar(referencia);
+      this.cargosCreados++;
+      log('info', 'Pasarela simulada: cargo creado', {
+        referencia,
+        cargosCreados: this.cargosCreados,
+        retrasoRespuestaMs: retraso,
+      });
+      this.notificar(referencia, retraso);
     }
+    if (retraso > 0) await new Promise((r) => setTimeout(r, retraso));
     return { referencia, urlPago: `https://pasarela.simulada.local/pagar/${referencia}` };
   }
 
-  async consultarEstado(referencia: string) {
+  // Solo lectura: busca el cargo por referencia o, si no la hay, por la clave idempotente.
+  async consultarEstado(c: ConsultaCobro): Promise<EstadoConsultado> {
+    const referencia = c.referencia ?? `sim-${c.idempotencyKey}`;
+    const cobro = this.cobros.get(referencia);
+    if (!cobro) return { estado: 'inexistente' };
     const estado = this.opciones.resultado ?? 'aprobado';
     return {
       estado,
-      montoCentimos: this.cobros.get(referencia)?.montoCentimos,
+      referencia,
+      montoCentimos: cobro.montoCentimos,
       motivo: estado === 'rechazado' ? 'fondos insuficientes (simulado)' : undefined,
     };
   }
@@ -73,6 +100,27 @@ export class PasarelaSimulada implements PasarelaPagos {
     return { reembolsoId };
   }
 
+  // Cuerpo `{ "referencia": "..." }`; firma `x-signature` sobre id = referencia (ESC-PAG-06).
+  async verificarWebhook(n: NotificacionWebhook): Promise<ResultadoWebhook> {
+    if (!n.cabeceras['x-signature']) return { valida: false, motivo: 'firma_invalida' };
+    let referencia: unknown;
+    try {
+      referencia = (JSON.parse(n.cuerpo.toString('utf8')) as { referencia?: unknown })?.referencia;
+    } catch {
+      return { valida: false, motivo: 'formato' };
+    }
+    if (typeof referencia !== 'string' || referencia === '') {
+      return { valida: false, motivo: 'formato' };
+    }
+    return verificarXSignature({
+      id: referencia,
+      cabeceraFirma: n.cabeceras['x-signature'],
+      requestId: n.cabeceras['x-request-id'],
+      secreto: this.opciones.secretoWebhook ?? '',
+      ahora: n.ahora,
+    });
+  }
+
   async obtenerReporte(desde: Date, hasta: Date): Promise<ResultadoReporte[]> {
     const estado = this.opciones.resultado ?? 'aprobado';
     return [...this.cobros.values()]
@@ -80,21 +128,28 @@ export class PasarelaSimulada implements PasarelaPagos {
       .map((c) => ({ referencia: c.referencia, montoCentimos: c.montoCentimos, estado }));
   }
 
-  private notificar(referencia: string): void {
+  private notificar(referencia: string, retrasoCobroMs: number): void {
     const { webhookUrl, secretoWebhook, retrasoWebhookMs = 500 } = this.opciones;
     if (!webhookUrl || !secretoWebhook) return;
     setTimeout(() => {
       const cuerpo = JSON.stringify({ referencia });
+      const requestId = randomUUID();
       fetch(webhookUrl, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-firma': firmarCuerpo(cuerpo, secretoWebhook),
+          'x-request-id': requestId,
+          'x-signature': firmarXSignature(
+            referencia,
+            requestId,
+            Math.floor(Date.now() / 1000),
+            secretoWebhook,
+          ),
         },
         body: cuerpo,
       }).catch((err) =>
         log('warn', 'No se pudo enviar el webhook simulado', { error: String(err) }),
       );
-    }, retrasoWebhookMs);
+    }, retrasoCobroMs + retrasoWebhookMs);
   }
 }

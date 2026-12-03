@@ -51,6 +51,27 @@ describe('API de svc-busqueda', () => {
     const res = await request(degradada).get('/v1/busqueda?q=x');
     expect(res.status).toBe(503);
     expect(res.body.modo).toBe('degradado');
+    // ADR-TAC-CAT-01: el cliente sabe cuándo reintentar (prueba del interruptor cada 30 s)
+    expect(res.headers['retry-after']).toBe('30');
+  });
+
+  it('ESC-CAT-01: tras 20 fallas abre el interruptor y responde 503 sin llamar a OpenSearch', async () => {
+    const roto = {
+      buscar: vi.fn().mockRejectedValue(new Error('caído')),
+    } as unknown as IndiceProductos;
+    const indice = new IndiceConInterruptor(roto);
+    const degradada = crearApp({ indice });
+    for (let i = 0; i < 20; i++) {
+      expect((await request(degradada).get('/v1/busqueda?q=x')).status).toBe(503);
+    }
+    expect(indice.abierto).toBe(true);
+    const inicio = Date.now();
+    const res = await request(degradada).get('/v1/busqueda?q=x');
+    expect(res.status).toBe(503);
+    expect(Date.now() - inicio).toBeLessThan(800); // respuesta inmediata, sin esperar el timeout
+    expect(roto.buscar).toHaveBeenCalledTimes(20);
+    const metricas = await request(degradada).get('/metricas');
+    expect(metricas.text).toMatch(/busqueda_modo_degradado 1/);
   });
 
   it('responde 500 ante errores inesperados', async () => {

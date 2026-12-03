@@ -11,7 +11,8 @@ export interface ResultadoNotificacion {
 // Caso de uso: convierte un evento de dominio en mensajes y los envía por cada canal.
 // Idempotente por (eventId, canal): si el evento llega repetido o se reintenta, solo se envían
 // los canales que faltan. Si un canal falla de forma transitoria se lanza el error para que el
-// consumidor reintente con espera creciente (ESC-PED-02: 0 notificaciones perdidas).
+// consumidor reintente con espera creciente (ESC-PED-02: 0 notificaciones perdidas;
+// ADR-TAC-PED-02).
 export class Notificador {
   constructor(
     private readonly directorio: DirectorioDestinatarios,

@@ -1,6 +1,7 @@
 import type { ConfirmChannel, ConsumeMessage } from 'amqplib';
 import type { EventoDominio } from '../../dominio/eventos';
 import { log } from '../../observabilidad/log';
+import { contarDlq } from '../../observabilidad/metricas';
 import { declararCola } from '../salida/mensajeria/topologia';
 import { EventoInvalidoError, type ValidadorEventos } from '../salida/mensajeria/validador-eventos';
 
@@ -14,6 +15,8 @@ export interface OpcionesConsumidor {
   maxIntentos?: number;
 }
 
+// ESC-PED-02 (Disponibilidad) · ADR-TAC-PED-02 (táctica Reintentos) · DEC-36 (9.5, iteración 4).
+// Cola durable con espera creciente: cubre caídas del proveedor de minutos u horas.
 // Adaptador de entrada AMQP: valida el evento contra su contrato, llama al caso de uso y confirma.
 // La idempotencia la resuelve el caso de uso (tabla de eventos procesados en la misma transacción).
 // Un evento inválido va directo a la DLQ; un error se reintenta con espera creciente y, al agotar
@@ -26,8 +29,16 @@ const REINTENTOS = [
   { cola: 'notificaciones.reintento-5m', ttl: 300000 },
 ];
 
+// ADR-TAC-PED-02: 30 s, 1, 2 y 4 min y luego cada 5 min hasta 48 intentos (unas 3.7 h); después, DLQ.
+export const MAX_INTENTOS = Number(process.env.NOTIFICACIONES_MAX_INTENTOS ?? 48);
+
+// Cola de espera del intento n (1, 2, ...): la última (5 min) se repite hasta agotar los intentos
+export function colaDeEspera(intentos: number) {
+  return REINTENTOS[Math.min(intentos, REINTENTOS.length) - 1];
+}
+
 export async function iniciarConsumidor(canal: ConfirmChannel, opciones: OpcionesConsumidor) {
-  const { cola, manejadores, prefetch = 10, maxIntentos = REINTENTOS.length + 1 } = opciones;
+  const { cola, manejadores, prefetch = 10, maxIntentos = MAX_INTENTOS } = opciones;
   await declararCola(
     canal,
     cola,
@@ -52,7 +63,7 @@ export async function procesarMensaje(
   canal: Pick<ConfirmChannel, 'ack' | 'nack' | 'sendToQueue'>,
   mensaje: ConsumeMessage,
   opciones: Pick<OpcionesConsumidor, 'cola' | 'manejadores' | 'validador'>,
-  maxIntentos = REINTENTOS.length + 1,
+  maxIntentos = MAX_INTENTOS,
 ): Promise<void> {
   const { cola, manejadores, validador } = opciones;
   let evento: EventoDominio;
@@ -74,6 +85,7 @@ export async function procesarMensaje(
   } catch (err) {
     const intentos = Number(mensaje.properties.headers?.['x-intentos'] ?? 0) + 1;
     if (err instanceof EventoInvalidoError || intentos >= maxIntentos) {
+      contarDlq(cola);
       log('error', 'Evento enviado a la DLQ tras agotar los intentos', {
         cola,
         eventId: evento.eventId,
@@ -89,7 +101,7 @@ export async function procesarMensaje(
       intentos,
       error: String(err),
     });
-    const espera = REINTENTOS[intentos - 1];
+    const espera = colaDeEspera(intentos);
     if (!espera) {
       canal.nack(mensaje, false, false);
       return;
