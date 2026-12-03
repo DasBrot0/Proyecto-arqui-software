@@ -195,18 +195,101 @@ Sin orquestador: `EntregaConfirmada` habilita la disputa, abrirla publica `Dispu
 3. Resolver en el back-office (http://localhost:8081, «a favor del comprador») o con `POST /v1/disputas/<id>/resolucion` y cabeceras `X-Rol: analista`.
 4. Observar: el vendedor y el comprador reciben `DisputaAbierta`/`DisputaResuelta` por WebSocket; Pedidos pasa el subpedido a `en_disputa` y luego a `reembolsado`; Notificaciones envía los avisos.
 
-### 7.5 Compensating Transaction — `svc-pagos` (ESC-PAG-01)
+### 7.5 Módulo 5 — Pagos (`svc-pagos`, `pagos-procesos`): ESC-PAG-01, ESC-PAG-06, ESC-PAG-10 (+ Compensating Transaction) y ESC-PAG-04
 
-Reembolso idempotente con asiento de reverso cuando un pedido pagado se cancela o una disputa se resuelve a favor del comprador.
+Escenarios del módulo que se presentan en local. El resto (ESC-PAG-02, 03, 05, 07, 08, 09, 11, 12, 13) se declara como mejora o como no medible en local. Secreto del webhook en local: `solo-desarrollo-webhook` (en AWS viene de Secrets Manager). `svc-pagos` está en el scrape de Prometheus (`job="servicios-qhatu"`, target `svc-pagos:3000`, perfil `observabilidad`).
+
+Variables para un cobro directo a Pagos (sin pasar por Pedidos):
+
+```bash
+P=$(node -e "console.log(crypto.randomUUID())"); S=$(node -e "console.log(crypto.randomUUID())")
+V=44444444-4444-4444-8444-444444444444; PR=11111111-1111-4111-8111-111111111111
+COBRO='{"pedidoId":"'$P'","monto":"59.90","moneda":"PEN","subpedidos":[{"subpedidoId":"'$S'","vendedorId":"'$V'","monto":"59.90","items":[{"productoId":"'$PR'","cantidad":1}]}]}'
+```
+
+#### ESC-PAG-01 (disponibilidad): la pasarela no responde al cargo
+
+Táctica (ADR-TAC-PAG-01): tiempo de espera de 10 s al cargo, «sin respuesta» = resultado desconocido (`pendiente`), y reintento **solo de la consulta de estado** cada 30 s; nunca se repite el cargo. A los 5 min sin estado final: revisión manual (log de error + métrica). `POST /v1/cobros` responde como máximo en 3 s (`COBRO_TIEMPO_RESPUESTA_MS`), por debajo de los 5 s de `svc-pedidos`. Código: `servicios/svc-pagos/src/dominio/casos-uso/cobros.ts` (`IniciarCobro`, `ConfirmarPago.resolver`, `VerificarCobrosPendientes`). Prueba: `test/unit/cobros.test.ts` («ESC-PAG-01: la pasarela no responde al cargo»).
+
+```bash
+PASARELA_SIMULADA_RETRASO_COBRO_MS=15000 docker compose up -d svc-pagos   # la pasarela cobra pero responde a los 15 s
+curl -s -w "  (%{time_total}s)\n" -X POST localhost:3005/v1/cobros -H 'content-type: application/json' \
+  -H "Idempotency-Key: $P" -d "$COBRO"                 # 201 {"estado":"pendiente"} en ~3 s, sin urlPago
+docker compose logs -f svc-pagos | grep -E "no respondió|resuelto por consulta|cargo creado"
+# ~10 s: "La pasarela no respondió al cargo: el cobro queda pendiente y se consultará"
+# 30-60 s: "Cobro pendiente resuelto por consulta de estado (sin repetir el cargo)" estado=confirmado
+curl -s localhost:3005/v1/cobros/<cobroId>             # "estado":"confirmado"
+curl -s localhost:3005/metricas | grep pagos_cobros_verificacion_total   # sin_respuesta 1, resuelto_confirmado 1
+```
+
+- **0 cobros duplicados:** en el log, «Pasarela simulada: cargo creado» aparece **una sola vez** por cobro (`cargosCreados`), aunque el verificador consulte varias veces. Repetir el `POST` con la misma `Idempotency-Key` devuelve `200` y el mismo `cobroId`.
+- **Por el flujo completo:** con el retraso activo, `node infra/local/demo/compra-en-vivo.mjs` deja el pedido pendiente de pago (Pedidos recibe `201` a tiempo, sin cortar a los 5 s) y pasa a `pagado` cuando el verificador confirma.
+- **Revisión manual (tope de 5 min, acortado para la demo):** `PASARELA_SIMULADA_RESULTADO=pendiente COBRO_TIEMPO_MAXIMO_VERIFICACION_MS=60000 docker compose up -d svc-pagos`, crear un cobro con otro `P`, y al minuto el log `error` «Cobro sin estado final tras el tiempo máximo: revisión manual» y `select id, revision_manual_desde from cobros where revision_manual_desde is not null` en la base `pagos`.
+- Restaurar: `docker compose up -d svc-pagos` (sin las variables).
+- **Medición válida en local:** cantidad de cargos (1) y estado final; el tiempo hasta resolverse (30-60 s, depende del intervalo de 30 s) es funcional. El «99% en 5 min» no se mide en local.
+
+#### ESC-PAG-06 (seguridad): webhook falso o reenviado
+
+Táctica (ADR-TAC-PAG-06): firma `x-signature: ts=<s>,v1=<HMAC-SHA256 de id:<referencia>;request-id:<x-request-id>;ts:<ts>;>` (esquema de Mercado Pago) verificada en tiempo constante por el adaptador de la pasarela (`verificarWebhook` del puerto), rechazo si la marca de tiempo se aleja más de 5 min, y el estado se confirma **consultando a la pasarela**, no por lo que diga el webhook. Código: `src/adaptadores/salida/pasarela/x-signature.ts`, `pasarela-simulada.ts`, `src/api/webhooks.ts`. Pruebas: `test/unit/webhook-firma.test.ts`, `test/integracion/api.test.ts` («webhook»).
+
+```bash
+curl -s -X POST localhost:3005/v1/webhooks/pasarela -H 'content-type: application/json' -d '{"referencia":"sim-x"}'
+#   401 {"error":"Firma inválida","motivo":"firma_invalida"}  (sin firma)
+export PASARELA_SECRETO_WEBHOOK=solo-desarrollo-webhook
+npm run simular-webhook -w @qhatu/svc-pagos -- sim-$P --alterar          # 401 firma_invalida (webhook falso)
+npm run simular-webhook -w @qhatu/svc-pagos -- sim-$P --antiguedad=600   # 401 fuera_de_ventana (reenvío viejo)
+npm run simular-webhook -w @qhatu/svc-pagos -- sim-$P                    # 200 {"estado":"confirmado"} (o el estado actual)
+curl -s localhost:3005/metricas | grep pagos_webhooks_rechazados_total     # por motivo
+```
+
+Observar también el log `warn` «Webhook de la pasarela con firma inválida» con su `motivo`, y que ningún `401` deja eventos en `outbox` (`select tipo from outbox order by id desc limit 3`). **Medición válida en local:** 100% de webhooks sin firma válida rechazados. La alarma en CloudWatch es de la propuesta AWS; en local se ve la métrica en Prometheus (no hay regla de alerta de pagos en `alertas.yml`).
+
+#### ESC-PAG-10 (interoperabilidad) y Compensating Transaction
+
+`EntregaConfirmada` duplicado sin efecto: el consumidor inserta el `eventId` en `evento_procesado` en la misma transacción del cambio (`src/dominio/casos-uso/custodia.ts`, `unaVez`), ack después del commit, 5 intentos y DLQ `pagos.eventos.dlq`. Prueba: `test/unit/custodia-compensaciones.test.ts` («EntregaConfirmada inicia el periodo de reclamo una sola vez aunque llegue duplicado»).
+
+```bash
+# tras entregar un subpedido (7.6): el reclamo se inició una sola vez
+docker compose exec postgres psql -U qhatu -d pagos -c "select subpedido_id, estado, reclamo_hasta from retenciones order by actualizado_en desc limit 3"
+docker compose exec postgres psql -U qhatu -d pagos -c "select tipo, count(*) from evento_procesado group by tipo"
+# reenviar el mismo mensaje desde la consola de RabbitMQ (Publish a pagos.eventos con el mismo eventId): sin cambios
+```
+
+Compensating Transaction (8.5): cancelar un pedido pagado.
 
 ```bash
 curl -s -X POST localhost:8080/v1/pedidos/<pedidoId>/cancelacion -H 'content-type: application/json' \
   -H 'X-Usuario-Id: 99999999-9999-4999-8999-999999999999' -d '{"motivo":"demo"}'
-# a los segundos: el pedido queda "reembolsado"
-docker compose exec postgres psql -U qhatu -d pagos -c "select * from compensaciones"
+curl -s "localhost:3005/v1/compensaciones?estado=EJECUTADA"      # reembolso:<subpedidoId>, EJECUTADA
+docker compose exec postgres psql -U qhatu -d pagos -c "select idempotency_key, estado, intentos from compensaciones"
 ```
 
-Observar: `PedidoCancelado` → Pagos registra la compensación y publica `ReembolsoEmitido` → Pedidos marca `reembolsado`, Catálogo repone stock, Logística anula la guía. `PASARELA_SIMULADA_RESULTADO=rechazado docker compose up -d svc-pagos` demuestra la rama `PagoRechazado` (el pedido se cancela sin cobro).
+Observar: `PedidoCancelado` → compensación `EJECUTADA` con la clave `reembolso:<subpedidoId>` → `ReembolsoEmitido` → pedido `reembolsado`. Un `PedidoCancelado` repetido no crea otra compensación. `PASARELA_SIMULADA_RESULTADO=rechazado docker compose up -d svc-pagos` muestra la rama `PagoRechazado`. **Medición válida en local:** efecto único (1 fila por evento); el «≤ 1 min» es una cota optimista en local.
+
+#### ESC-PAG-04 (rendimiento): liquidación por lotes (`pagos-procesos`)
+
+En AWS cada proceso es una tarea ECS lanzada por EventBridge Scheduler. En local no hay scheduler: se ejecutan **a mano** con la misma imagen de `svc-pagos` (no levanta HTTP, corre una vez y termina):
+
+```bash
+docker compose run --rm --no-deps svc-pagos node dist/procesos/liberacion.js
+docker compose run --rm --no-deps svc-pagos node dist/procesos/liquidacion.js
+docker compose run --rm --no-deps svc-pagos node dist/procesos/conciliacion.js   # con la pasarela simulada marca todo FALTA_EN_PASARELA (el reporte vive en memoria)
+docker compose run --rm --no-deps svc-pagos node dist/procesos/facturacion.js
+```
+
+Demo de la liquidación con 5,000 vendedores (datos sintéticos, solo para la demo):
+
+```bash
+docker compose exec -T postgres psql -U qhatu -d pagos -c "DO \$\$ DECLARE a uuid; BEGIN FOR i IN 1..5000 LOOP a := gen_random_uuid();
+  INSERT INTO asientos (id, tipo, referencia) VALUES (a, 'DEMO_SALDO', 'demo-esc-pag-04');
+  INSERT INTO movimientos (asiento_id, cuenta, monto_centimos) VALUES (a, 'vendedor:' || gen_random_uuid(), 1000), (a, 'custodia', -1000);
+  END LOOP; END \$\$;"
+docker compose run --rm --no-deps svc-pagos node dist/procesos/liquidacion.js
+# log "Proceso liquidacion terminado" con resultado.vendedores = 5000 y duracionMs
+docker compose exec postgres psql -U qhatu -d pagos -c "select estado, vendedores, total_centimos from liquidaciones order by creado_en desc limit 1"
+```
+
+Táctica (ADR-TAC-PAG-04): lotes de 500 vendedores, cada lote en su propia transacción (`LiquidarVendedores` en `src/dominio/casos-uso/procesos.ts`), en un proceso separado del checkout. Prueba: `test/unit/procesos.test.ts` («LiquidarVendedores»). **Medición:** `duracionMs` es local y solo referencial (sin RDS ni Fargate); no valida «≤ 30 min» ni «checkout +10% como máximo». Mientras corre, `curl localhost:3005/salud` sigue respondiendo (proceso aparte).
 
 ### 7.6 Logística — `svc-logistica` / `logistica-importador` (módulo 4, SANTIN)
 

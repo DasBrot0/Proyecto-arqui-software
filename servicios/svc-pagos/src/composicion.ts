@@ -36,8 +36,10 @@ export async function ejecutarProceso(
   try {
     await aplicarMigraciones(pool);
     const uow = new UnidadDeTrabajoPg(pool, new ValidadorEventos());
+    const inicio = Date.now();
     const resultado = await tarea({ uow, pasarela: crearPasarela(config), config });
-    log('info', `Proceso ${nombre} terminado`, { resultado });
+    // Duración registrada por el código (ESC-PAG-04); en local es solo referencial
+    log('info', `Proceso ${nombre} terminado`, { resultado, duracionMs: Date.now() - inicio });
   } catch (err) {
     log('error', `Proceso ${nombre} falló`, { error: String(err) });
     process.exitCode = 1;
@@ -48,7 +50,7 @@ export async function ejecutarProceso(
 import { ConfirmarPago, IniciarCobro, VerificarCobrosPendientes } from './dominio/casos-uso/cobros';
 import { EjecutorCompensaciones } from './dominio/casos-uso/compensaciones';
 import { CustodiaReembolsos } from './dominio/casos-uso/custodia';
-import type { PasarelaPagos, UnidadDeTrabajo } from './dominio/puertos';
+import type { ObservadorCobros, PasarelaPagos, UnidadDeTrabajo } from './dominio/puertos';
 
 // Elige el adaptador de la pasarela por configuración (capa anticorrupción, ESC-PAG-11).
 export function crearPasarela(config: Configuracion): PasarelaPagos {
@@ -56,12 +58,18 @@ export function crearPasarela(config: Configuracion): PasarelaPagos {
     if (!config.mercadopagoAccessToken) {
       throw new Error('PASARELA_ADAPTADOR=mercadopago requiere MERCADOPAGO_ACCESS_TOKEN');
     }
-    return new PasarelaMercadoPago(config.mercadopagoAccessToken);
+    return new PasarelaMercadoPago(
+      config.mercadopagoAccessToken,
+      undefined,
+      undefined,
+      config.pasarelaSecretoWebhook,
+    );
   }
   return new PasarelaSimulada({
     resultado: config.pasarelaSimuladaResultado,
     webhookUrl: config.pasarelaSimuladaWebhookUrl,
     secretoWebhook: config.pasarelaSecretoWebhook,
+    retrasoCobroMs: config.pasarelaSimuladaRetrasoCobroMs,
   });
 }
 
@@ -79,14 +87,27 @@ export function crearCasosUso(
   config: Pick<
     Configuracion,
     'tasaComisionPorDefecto' | 'diasPeriodoReclamo' | 'maxIntentosCompensacion'
-  >,
+  > &
+    Partial<Pick<Configuracion, 'tiemposCobro' | 'tiemposVerificacion'>>,
+  observador?: ObservadorCobros,
 ): CasosUso {
-  const iniciarCobro = new IniciarCobro(uow, pasarela, config.tasaComisionPorDefecto);
+  const iniciarCobro = new IniciarCobro(
+    uow,
+    pasarela,
+    config.tasaComisionPorDefecto,
+    config.tiemposCobro,
+    observador,
+  );
   const confirmarPago = new ConfirmarPago(uow, pasarela);
   return {
     iniciarCobro,
     confirmarPago,
-    verificarPendientes: new VerificarCobrosPendientes(uow, iniciarCobro, confirmarPago),
+    verificarPendientes: new VerificarCobrosPendientes(
+      uow,
+      confirmarPago,
+      config.tiemposVerificacion,
+      observador,
+    ),
     custodia: new CustodiaReembolsos(uow, config.diasPeriodoReclamo),
     ejecutor: new EjecutorCompensaciones(uow, pasarela, config.maxIntentosCompensacion),
   };

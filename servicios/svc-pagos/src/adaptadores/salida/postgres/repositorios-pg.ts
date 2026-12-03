@@ -35,6 +35,7 @@ function aCobro(f: Fila): Cobro {
     creadoEn: fecha(f.creado_en) as Date,
     actualizadoEn: fecha(f.actualizado_en) as Date,
     confirmadoEn: fecha(f.confirmado_en),
+    revisionManualDesde: fecha(f.revision_manual_desde),
   };
 }
 
@@ -137,7 +138,7 @@ export function crearTransaccionPg(c: PoolClient, validador?: ValidadorEventos):
       actualizar: async (k) => {
         await c.query(
           `UPDATE cobros SET estado = $2, referencia_pasarela = $3, url_pago = $4, motivo_rechazo = $5,
-             actualizado_en = $6, confirmado_en = $7 WHERE id = $1`,
+             actualizado_en = $6, confirmado_en = $7, revision_manual_desde = $8 WHERE id = $1`,
           [
             k.id,
             k.estado,
@@ -146,12 +147,14 @@ export function crearTransaccionPg(c: PoolClient, validador?: ValidadorEventos):
             k.motivoRechazo,
             k.actualizadoEn,
             k.confirmadoEn,
+            k.revisionManualDesde,
           ],
         );
       },
       pendientes: (antesDe, limite) =>
         varias(
           `SELECT * FROM cobros WHERE estado = 'pendiente' AND creado_en <= $1
+              AND revision_manual_desde IS NULL
             ORDER BY creado_en LIMIT $2`,
           [antesDe, limite],
           aCobro,

@@ -105,8 +105,38 @@ export interface ResultadoReporte {
   estado: EstadoPasarela;
 }
 
-// Capa anticorrupción hacia la pasarela (ADR-PAG-01): el vocabulario del proveedor no pasa
-// del adaptador. Los datos de tarjeta nunca llegan al backend.
+// Lo que el dominio sabe de un cobro para consultarlo: la referencia si la pasarela llegó a
+// responder, y siempre el pedido y la clave idempotente con que se envió el cargo.
+export interface ConsultaCobro {
+  referencia: string | null;
+  pedidoId: string;
+  idempotencyKey: string;
+}
+
+// `inexistente`: la pasarela no tiene ningún cargo con esa referencia o clave (no hubo cargo).
+export interface EstadoConsultado {
+  estado: EstadoPasarela | 'inexistente';
+  referencia?: string;
+  montoCentimos?: number;
+  motivo?: string;
+}
+
+// Notificación (webhook) tal como llegó por HTTP: cabeceras en minúsculas y cuerpo crudo.
+export interface NotificacionWebhook {
+  cabeceras: Record<string, string | undefined>;
+  cuerpo: Buffer;
+  ahora: Date;
+}
+
+export type MotivoWebhookInvalido = 'firma_invalida' | 'fuera_de_ventana' | 'formato';
+
+export type ResultadoWebhook =
+  { valida: true; referencia: string } | { valida: false; motivo: MotivoWebhookInvalido };
+
+// Capa anticorrupción hacia la pasarela (ADR-PAG-01, ADR-TAC-PAG-11): cobrar, consultar,
+// reembolsar, verificar webhook y descargar el reporte. El vocabulario del proveedor (formato del
+// webhook, esquema de firma, estados) no pasa del adaptador. Los datos de tarjeta nunca llegan al
+// backend.
 export interface PasarelaPagos {
   readonly nombre: string;
   crearCobro(solicitud: {
@@ -115,14 +145,14 @@ export interface PasarelaPagos {
     montoCentimos: number;
     idempotencyKey: string;
   }): Promise<{ referencia: string; urlPago?: string }>;
-  consultarEstado(
-    referencia: string,
-  ): Promise<{ estado: EstadoPasarela; montoCentimos?: number; motivo?: string }>;
+  // Solo lectura (GET): se puede repetir sin riesgo. Nunca crea un cargo (ADR-TAC-PAG-01).
+  consultarEstado(consulta: ConsultaCobro): Promise<EstadoConsultado>;
   reembolsar(solicitud: {
     idempotencyKey: string;
     referencia: string;
     montoCentimos: number;
   }): Promise<{ reembolsoId: string }>;
+  verificarWebhook(notificacion: NotificacionWebhook): Promise<ResultadoWebhook>;
   obtenerReporte(desde: Date, hasta: Date): Promise<ResultadoReporte[]>;
 }
 
@@ -134,4 +164,12 @@ export interface ProveedorFacturacion {
     montoCentimos: number;
     concepto: string;
   }): Promise<{ numero: string }>;
+}
+
+// Avisos de los casos de uso de cobro para la observabilidad (logs y métricas). Lo implementa la
+// raíz de composición; el dominio no conoce el log ni Prometheus.
+export interface ObservadorCobros {
+  sinRespuesta(cobro: Cobro, error: string): void;
+  resueltoPorConsulta(cobro: Cobro, estado: Cobro['estado']): void;
+  revisionManual(cobro: Cobro): void;
 }
