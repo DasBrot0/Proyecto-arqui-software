@@ -100,6 +100,9 @@ Las migraciones de cada servicio cargan semillas al arrancar (`servicios/svc-cat
 | Vendedor demo (dueño de los productos) | `44444444-4444-4444-8444-444444444444` |
 | Analista de disputas (back-office) | `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa` (`X-Rol: analista`) |
 | Producto disponible | `11111111-1111-4111-8111-111111111111` «Chompa de alpaca», S/ 59.90, stock 12 |
+
+Cada `compra-en-vivo.mjs` descuenta 1 de la chompa: tras unas 12 compras el checkout responde `409 Stock insuficiente`. Para reponer: `docker compose exec -T postgres psql -U qhatu -d catalogo -c "update producto set stock=50, version=version+1, actualizado_en=now() where id='11111111-1111-4111-8111-111111111111'"`.
+
 | Producto agotado | `22222222-2222-4222-8222-222222222222` «Cerámica de Chulucanas» (stock 0) |
 | Producto inactivo | `33333333-3333-4333-8333-333333333333` «Café de Villa Rica» |
 | Couriers | `courier-rapido` y `courier-andino` (modo `API`), `courier-provincia` (modo `ARCHIVO`) |
@@ -226,6 +229,7 @@ curl -s localhost:3005/metricas | grep pagos_cobros_verificacion_total   # sin_r
 - **Por el flujo completo:** con el retraso activo, `node infra/local/demo/compra-en-vivo.mjs` deja el pedido pendiente de pago (Pedidos recibe `201` a tiempo, sin cortar a los 5 s) y pasa a `pagado` cuando el verificador confirma.
 - **Revisión manual (tope de 5 min, acortado para la demo):** `PASARELA_SIMULADA_RESULTADO=pendiente COBRO_TIEMPO_MAXIMO_VERIFICACION_MS=60000 docker compose up -d svc-pagos`, crear un cobro con otro `P`, y al minuto el log `error` «Cobro sin estado final tras el tiempo máximo: revisión manual» y `select id, revision_manual_desde from cobros where revision_manual_desde is not null` en la base `pagos`.
 - Restaurar: `docker compose up -d svc-pagos` (sin las variables).
+- Efecto secundario del cobro directo: su `PagoConfirmado` llega a `svc-pedidos` con un `pedidoId` que no existe y, tras 5 intentos, queda en `pedidos.pago.dlq`. Es esperado (no hay pedido); para dejar las DLQ vacías: `curl -s -u qhatu:qhatu -X DELETE localhost:15672/api/queues/%2F/pedidos.pago.dlq/contents`.
 - **Medición válida en local:** cantidad de cargos (1) y estado final; el tiempo hasta resolverse (30-60 s, depende del intervalo de 30 s) es funcional. El «99% en 5 min» no se mide en local.
 
 #### ESC-PAG-06 (seguridad): webhook falso o reenviado
@@ -238,7 +242,7 @@ curl -s -X POST localhost:3005/v1/webhooks/pasarela -H 'content-type: applicatio
 export PASARELA_SECRETO_WEBHOOK=solo-desarrollo-webhook
 npm run simular-webhook -w @qhatu/svc-pagos -- sim-$P --alterar          # 401 firma_invalida (webhook falso)
 npm run simular-webhook -w @qhatu/svc-pagos -- sim-$P --antiguedad=600   # 401 fuera_de_ventana (reenvío viejo)
-npm run simular-webhook -w @qhatu/svc-pagos -- sim-$P                    # 200 {"estado":"confirmado"} (o el estado actual)
+npm run simular-webhook -w @qhatu/svc-pagos -- sim-$P                    # 200 {"estado":"confirmado"} (o el estado actual); requiere el cobro de ESC-PAG-01 con ese $P, si no: 404
 curl -s localhost:3005/metricas | grep pagos_webhooks_rechazados_total     # por motivo
 ```
 
@@ -444,7 +448,7 @@ Medición: tiempos relativos fallo/acierto y el contador `cache_operaciones_tota
 
 ```bash
 $PSQL "select tipo, publicado_en - creado_en as demora from outbox where tipo like 'Disputa%' order by id desc limit 2"
-docker compose logs svc-pagos | grep -i disputa                         # Pagos registra el reembolso
+docker compose exec -T postgres psql -U qhatu -d pagos -c "select tipo, procesado_en from evento_procesado where tipo like 'Disputa%' order by procesado_en desc limit 2"   # Pagos procesó DisputaAbierta y DisputaResuelta (su log no menciona «disputa»)
 ```
 
 **ESC-VEN-10 (mantenibilidad, puerto `ProveedorIdentidad`).** Código: `src/dominio/puertos.ts` (puerto), `src/adaptadores/salida/terceros/` (adaptadores `simulado` y `http`, `fabrica-proveedor.ts`). Prueba de contrato común a los adaptadores: `test/unit/proveedor-identidad.test.ts`.
@@ -602,7 +606,7 @@ curl -s localhost:3002/metricas | grep pedidos_cotizacion_respaldo_total
 docker compose start svc-logistica
 ```
 
-Qué observar: `201` con `"envio":"12.00"` (tarifa de Surco) y `"tarifaRespaldo":true` en el subpedido, el log `cotizacion_respaldo_usada` y el contador. Con Logística arriba, el mismo checkout devuelve `"tarifaRespaldo":false`. Medición: 0 checkouts bloqueados (cualitativa, válida en local). La «tasa de éxito de 99% en Cyber» no se valida en local. Con el contenedor detenido el error es inmediato (conexión rechazada); el corte a los 800 ms ante un Logística colgado lo demuestra la prueba automatizada.
+Qué observar: `201` con `"envio":"12.00"` (tarifa de Surco) y `"tarifaRespaldo":true` en el subpedido, el log `cotizacion_respaldo_usada` y el contador. Con Logística arriba, el mismo checkout devuelve `"tarifaRespaldo":false`. Medición: 0 checkouts bloqueados (cualitativa, válida en local). La «tasa de éxito de 99% en Cyber» no se valida en local. Con el contenedor detenido, en Docker el nombre `svc-logistica` deja de resolverse y el cliente corta por el timeout de 800 ms: el log trae `"motivo":"tiempo_agotado"` y el checkout completo tarda ~0.85 s (medido el 03/12). La prueba automatizada cubre además el Logística colgado.
 
 ### 10.2 ESC-PED-02 (Disponibilidad): el proveedor de mensajería no está disponible (Ambassador + reintentos)
 
