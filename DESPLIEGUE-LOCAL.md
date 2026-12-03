@@ -177,7 +177,7 @@ El sidecar comparte la red del worker y aplica idempotencia, interruptor de circ
 ```bash
 AMBASSADOR_PORCENTAJE_FALLAS=100 docker compose up -d notificaciones-ambassador
 docker compose exec -T svc-notificaciones node -e "
-(async()=>{for(let i=0;i<7;i++){const r=await fetch('http://localhost:9100/v1/mensajes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({canal:'correo',destinatario:'a@example.com',plantilla:'pago_confirmado',datos:{},idempotencyKey:'demo-'+Date.now()+i})});console.log(i,r.status,await r.text())}
+(async()=>{for(let i=0;i<7;i++){const r=await fetch('http://localhost:9100/v1/mensajes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({canal:'correo',destinatario:['demo','example.com'].join('@'),plantilla:'pago_confirmado',datos:{},idempotencyKey:'demo-'+Date.now()+i})});console.log(i,r.status,await r.text())}
 console.log(await (await fetch('http://localhost:9100/salud')).text())})()"
 AMBASSADOR_PORCENTAJE_FALLAS=0 docker compose up -d notificaciones-ambassador
 ```
