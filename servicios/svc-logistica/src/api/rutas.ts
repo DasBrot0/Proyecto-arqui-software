@@ -21,6 +21,7 @@ export function rutasLogistica(cotizacion: ServicioCotizacion, envios: ServicioE
   });
 
   // Strangler Fig: el coordinador migra un courier de ARCHIVO a API (o lo regresa)
+  // (ESC-STRANGLER-01, DEC-29, 8.4): cambio vigente en la siguiente asignación, sin desplegar
   router.patch('/couriers/:id', async (req, res) => {
     coordinadorDe(req);
     res.json(await envios.cambiarModoIntegracion(req.params.id, req.body?.modoIntegracion));

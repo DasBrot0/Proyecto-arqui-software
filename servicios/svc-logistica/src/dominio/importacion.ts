@@ -152,6 +152,7 @@ async function* desde<T>(valores: T[]): AsyncIterable<T> {
   yield* valores;
 }
 
+// ESC-LOG-07 (Pipe-and-Filter, DEC-27) y ESC-STRANGLER-01 (DEC-29).
 // Tubería completa. Solo procesa couriers con modo_integracion = ARCHIVO (Strangler Fig): al
 // migrar un courier a API deja de importarse; cuando ninguno quede en ARCHIVO, se retira.
 export async function importarEstados(

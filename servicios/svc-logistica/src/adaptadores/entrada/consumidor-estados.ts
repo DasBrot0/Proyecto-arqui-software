@@ -10,6 +10,7 @@ import type { ColaEstadosCourier, MensajeEstadoCourier } from '../../dominio/pue
 import { log } from '../../observabilidad/log';
 import { declararCola } from '../salida/mensajeria/topologia';
 
+// ESC-LOG-08 (0 confirmaciones perdidas), DEC-26 y DEC-30 de la iteración 3 (9.4).
 // Cola durable de estados de couriers (ADR-LOG-02, ADR-TAC-LOG-04): acotada a 100 000 mensajes;
 // llena, rechaza la publicación y el receptor responde 503 para que el courier reintente.
 export const COLA_ESTADOS = 'logistica.estados-courier';

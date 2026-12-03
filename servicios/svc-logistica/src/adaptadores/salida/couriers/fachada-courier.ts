@@ -14,6 +14,7 @@ export interface AdaptadorCourier {
   parsearWebhook?(cuerpo: Record<string, unknown>): NotificacionCourier;
 }
 
+// ESC-LOG-01 (disponibilidad), iteración 3 de ADD (9.4), ADR-LOG-05 + ADR-TAC-LOG-01.
 // Valores de ADR-LOG-05 / DEC-31: 5 s por llamada; se abre con 50% de fallas en una ventana de
 // 60 s con al menos 5 llamadas; a los 60 s deja pasar una llamada de prueba.
 export interface OpcionesInterruptor {
@@ -31,6 +32,7 @@ const interruptorAbierto = new Gauge({
   registers: [registro],
 });
 
+// ESC-STRANGLER-01 (mantenibilidad, 0.3.4) y DEC-29 (9.4.3); patrón documentado en 8.4.
 // Fachada del puerto Courier (Strangler Fig): el resto del servicio llama siempre a esta fachada,
 // que enruta por courier según su `modo_integracion`. Los couriers en API usan su adaptador HTTP
 // (con un interruptor de circuito propio, opossum); los que siguen en ARCHIVO generan la guía
