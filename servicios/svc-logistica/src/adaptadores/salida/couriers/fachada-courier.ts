@@ -1,20 +1,23 @@
 import CircuitBreaker from 'opossum';
 import { Gauge } from 'prom-client';
 import type { Courier as DatosCourier, Envio } from '../../../dominio/modelo';
-import type { Courier } from '../../../dominio/puertos';
+import { ReglaNegocioError } from '../../../dominio/errores';
+import type { Courier, NotificacionCourier } from '../../../dominio/puertos';
 import { log } from '../../../observabilidad/log';
 import { registro } from '../../../observabilidad/metricas';
 
-// Adaptador de un courier concreto: traduce su API (o su archivo) al vocabulario de Qhatu.
+// Adaptador de un courier concreto: traduce su API (o su archivo) al vocabulario de Qhatu
+// (ADR-TAC-LOG-07). Los adaptadores de API leen además el JSON de su webhook.
 export interface AdaptadorCourier {
   generarGuia(envio: Envio): Promise<string>;
   anularGuia(guia: string): Promise<void>;
+  parsearWebhook?(cuerpo: Record<string, unknown>): NotificacionCourier;
 }
 
 // Valores de ADR-LOG-05 / DEC-31: 5 s por llamada; se abre con 50% de fallas en una ventana de
 // 60 s con al menos 5 llamadas; a los 60 s deja pasar una llamada de prueba.
 export interface OpcionesInterruptor {
-  timeout: number; // 5 s por llamada (ADR-TAC-LOG-09)
+  timeout: number; // 5 s por llamada (ADR-LOG-05, ADR-TAC-LOG-01)
   errorThresholdPercentage: number;
   resetTimeout: number;
   volumeThreshold: number;
@@ -60,6 +63,20 @@ export class FachadaCourier implements Courier {
     if (courier.modoIntegracion === 'ARCHIVO') return this.adaptadorArchivo.anularGuia(guia);
     const adaptador = this.adaptadorApi(courier);
     await this.interruptor(courier.id).fire(() => adaptador.anularGuia(guia));
+  }
+
+  // El webhook solo existe para couriers en API; cada uno se lee con su propio adaptador
+  parsearWebhook(courier: DatosCourier, cuerpo: Record<string, unknown>): NotificacionCourier {
+    if (courier.modoIntegracion === 'ARCHIVO') {
+      throw new ReglaNegocioError(
+        'El courier está integrado por archivo; su webhook no está activo',
+      );
+    }
+    const adaptador = this.adaptadoresApi[courier.id];
+    if (!adaptador?.parsearWebhook) {
+      throw new ReglaNegocioError(`El courier ${courier.id} no tiene lector de webhook`);
+    }
+    return adaptador.parsearWebhook(cuerpo);
   }
 
   estaAbierto(courierId: string): boolean {

@@ -4,7 +4,11 @@ import {
   CourierApiSimulado,
   CourierArchivo,
 } from '../../src/adaptadores/salida/couriers/adaptadores-simulados';
-import { FachadaCourier } from '../../src/adaptadores/salida/couriers/fachada-courier';
+import {
+  FachadaCourier,
+  type OpcionesInterruptor,
+} from '../../src/adaptadores/salida/couriers/fachada-courier';
+import { webhookAndino } from '../../src/adaptadores/salida/couriers/formatos-webhook';
 import { AlmacenLogisticaMemoria } from '../../src/adaptadores/salida/memoria/almacen-memoria';
 import { ValidadorEventos } from '../../src/adaptadores/salida/mensajeria/validador-eventos';
 import { ServicioCotizacion } from '../../src/dominio/cotizacion';
@@ -13,17 +17,37 @@ import { crearEvento } from '../../src/dominio/eventos';
 
 export const validador = new ValidadorEventos();
 
-export function entorno(fallasRapido = 0) {
+const INTERRUPTOR_PRUEBAS: OpcionesInterruptor = {
+  timeout: 1000,
+  errorThresholdPercentage: 50,
+  resetTimeout: 60_000,
+  volumeThreshold: 1,
+};
+
+export function entorno(
+  fallasRapido = 0,
+  fallasProvincia = 0,
+  interruptor: OpcionesInterruptor | 'produccion' = INTERRUPTOR_PRUEBAS,
+) {
   const almacen = new AlmacenLogisticaMemoria(validador);
   const rapido = new CourierApiSimulado('RAP', fallasRapido, 0, () => 0);
-  const andino = new CourierApiSimulado('AND');
+  const andino = new CourierApiSimulado('AND', 0, 0, Math.random, webhookAndino);
+  const provincia = new CourierApiSimulado('PRV', fallasProvincia, 0, () => 0);
   const fachada = new FachadaCourier(
-    { 'courier-rapido': rapido, 'courier-andino': andino },
+    { 'courier-rapido': rapido, 'courier-andino': andino, 'courier-provincia': provincia },
     new CourierArchivo(),
-    { timeout: 1000, errorThresholdPercentage: 50, resetTimeout: 60_000, volumeThreshold: 1 },
+    interruptor === 'produccion' ? undefined : interruptor,
   );
   const envios = new ServicioEnvios(almacen, fachada, new CifradorAesGcm(randomUUID()));
-  return { almacen, rapido, andino, fachada, envios, cotizacion: new ServicioCotizacion(almacen) };
+  return {
+    almacen,
+    rapido,
+    andino,
+    provincia,
+    fachada,
+    envios,
+    cotizacion: new ServicioCotizacion(almacen),
+  };
 }
 
 export function subpedidoCreado(distrito = 'Miraflores', extra: Record<string, unknown> = {}) {

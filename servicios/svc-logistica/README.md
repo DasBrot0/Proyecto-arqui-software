@@ -22,7 +22,7 @@ Cotización de envíos con tarifas por distrito, asignación de courier, guías,
 | `GET /v1/envios/:subpedidoId` | comprador, vendedor o coordinador (`X-Usuario-Id`, `X-Rol`) | Último estado conocido e historial; no expone los datos cifrados del destinatario. |
 | `GET /v1/couriers` | coordinador | Couriers con su `modoIntegracion`. |
 | `PATCH /v1/couriers/:id` | coordinador | `{modoIntegracion: ARCHIVO\|API}` (Strangler Fig). |
-| `POST /v1/webhooks/couriers/:courierId` | courier (vía API Gateway) | Cuerpo `{guia, estado, fecha, evidencia?: {tipo: foto\|firma\|codigo, ref}}` firmado con HMAC-SHA256 del cuerpo crudo en `X-Firma` (hex, admite prefijo `sha256=`). Firma inválida → `401`; correcto → `202 {resultado: aplicado\|ignorado}`. Solo couriers en modo `API`. |
+| `POST /v1/webhooks/couriers/:courierId` | courier (vía API Gateway) | Receptor de webhooks (ADR-LOG-02, ADR-TAC-LOG-05): verifica `X-Qhatu-Firma` = HMAC-SHA256(secreto, `X-Qhatu-Timestamp` + "." + cuerpo crudo) en tiempo constante y rechaza marcas de tiempo de más de 5 min (`401`, log con motivo y métrica `webhook_rechazos_total`). Válido → encola en `logistica.estados-courier` (durable, 100 000 máx., `reject-publish` → `503`) y responde `202 {encolado, idNotificacion}`. El Consumidor de estados (prefetch 20) lee el JSON con el adaptador del courier (`courier-andino` usa `{numero_guia, situacion, fecha_hora, prueba}`; los demás `{guia, estado, fecha, evidencia}`), registra `idNotificacion` en `evento_procesado` y aplica el estado; errores definitivos → `logistica.estados-courier.dlq`. |
 
 Estados comunes: `CREADO`, `GUIA_GENERADA`, `RECOGIDO`, `EN_TRANSITO`, `EN_REPARTO`, `ENTREGADO`, `FALLIDO`, `DEVUELTO`, `ANULADO`. Un estado duplicado o tardío (transición no permitida) se ignora sin efectos, por lo que `EntregaConfirmada` se escribe una sola vez. `ENTREGADO` exige evidencia.
 
@@ -39,7 +39,7 @@ Cada cola tiene su DLQ (`<cola>.dlq`). Los esquemas están en `contratos/eventos
 
 ## Tablas (`migraciones/001_logistica.sql`, con datos iniciales)
 
-`courier` (con `modo_integracion`), `cobertura`, `tarifa` (céntimos), `tarifa_respaldo`, `equivalencia_estado`, `transicion_permitida`, `envio`, `estado_envio`, `outbox`, `evento_procesado`. Couriers de ejemplo: `courier-rapido` y `courier-andino` (API, adaptadores simulados) y `courier-provincia` (ARCHIVO, códigos `10`…`60`).
+`courier` (con `modo_integracion`), `cobertura`, `tarifa` (céntimos), `tarifa_respaldo`, `equivalencia_estado`, `transicion_permitida`, `envio`, `estado_envio`, `outbox`, `evento_procesado`. Couriers de ejemplo: `courier-rapido` y `courier-andino` (API, adaptadores simulados) y `courier-provincia` (ARCHIVO, códigos `10`…`60`; tiene adaptador de API simulado para la demo de migración).
 
 ## logistica-importador
 
@@ -47,7 +47,7 @@ Cada cola tiene su DLQ (`<cola>.dlq`). Los esquemas están en `contratos/eventos
 
 ## Variables de entorno
 
-`PORT`, `DATABASE_URL`, `RABBITMQ_URL`, `CONTRATOS_DIR`, `CLAVE_MAESTRA_DATOS` (solo desarrollo; en producción, `SECRETO_COURIERS` en Secrets Manager), `SECRETOS_WEBHOOK_COURIERS` (`courier=secreto,...`), `COURIERS_PORCENTAJE_FALLAS`, `INTERVALO_OUTBOX_MS`, `INTERVALO_REINTENTO_GUIAS_MS`, `IMPORTADOR_DIRECTORIO`. Ver `.env.example`.
+`PORT`, `DATABASE_URL`, `RABBITMQ_URL`, `CONTRATOS_DIR`, `CLAVE_MAESTRA_DATOS` (solo desarrollo; en producción, `SECRETO_COURIERS` en Secrets Manager), `SECRETOS_WEBHOOK_COURIERS` (`courier=secreto,...`), `COURIERS_PORCENTAJE_FALLAS`, `COURIERS_FALLAS` (por courier: `courier-provincia=100`), `WEBHOOK_VENTANA_SEGUNDOS`, `PREFETCH_ESTADOS`, `INTERVALO_OUTBOX_MS`, `INTERVALO_REINTENTO_GUIAS_MS`, `IMPORTADOR_DIRECTORIO`. Ver `.env.example`.
 
 ## Estructura
 

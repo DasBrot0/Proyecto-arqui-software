@@ -1,11 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { crearEvento, type EventoDominio } from './eventos';
-import {
-  NoEncontradoError,
-  ReglaNegocioError,
-  SolicitudInvalidaError,
-  exigirTexto,
-} from './errores';
+import { NoEncontradoError, ReglaNegocioError, SolicitudInvalidaError } from './errores';
 import {
   ESTADOS,
   normalizarDistrito,
@@ -177,8 +172,14 @@ export class ServicioEnvios {
     return estado;
   }
 
-  // Webhook de un courier por API (RF-LOG-06)
-  async registrarEstadoWebhook(courierId: string, cuerpo: Record<string, unknown>) {
+  // Consumidor de estados (RF-LOG-06, ADR-LOG-02): procesa una notificación de webhook ya validada
+  // y encolada. El adaptador del courier lee su JSON (ADR-TAC-LOG-07) y la tabla de equivalencias
+  // traduce el estado al modelo común. Con idNotificacion, un reenvío del mismo mensaje se ignora.
+  async registrarEstadoWebhook(
+    courierId: string,
+    cuerpo: Record<string, unknown>,
+    idNotificacion?: string,
+  ) {
     const courier = await this.uow.ejecutar((tx) => tx.couriers.obtener(courierId));
     if (!courier) throw new NoEncontradoError('Courier no encontrado');
     if (courier.modoIntegracion !== 'API') {
@@ -186,21 +187,31 @@ export class ServicioEnvios {
         'El courier está integrado por archivo; su webhook no está activo',
       );
     }
-    const estadoExterno = exigirTexto(cuerpo.estado, 'estado', 100);
-    return this.aplicarEstado({
-      courierId,
-      guia: exigirTexto(cuerpo.guia, 'guia', 100),
-      estado: await this.traducir(courierId, estadoExterno),
-      estadoOriginal: estadoExterno,
-      fecha: leerFecha(cuerpo.fecha),
-      evidencia: leerEvidencia(cuerpo.evidencia),
-    });
+    const notificacion = this.courier.parsearWebhook(courier, cuerpo);
+    return this.aplicarEstado(
+      {
+        courierId,
+        guia: notificacion.guia,
+        estado: await this.traducir(courierId, notificacion.estadoExterno),
+        estadoOriginal: notificacion.estadoExterno,
+        fecha: notificacion.fecha,
+        evidencia: notificacion.evidencia,
+      },
+      idNotificacion,
+    );
   }
 
   // Mismo caso de uso para webhooks e importador: estado + historial + outbox en una transacción.
   // Al llegar a ENTREGADO con evidencia se escribe EntregaConfirmada (ADR-LOG-02).
-  async aplicarEstado(entrada: EstadoNormalizado): Promise<ResultadoEstado> {
+  async aplicarEstado(
+    entrada: EstadoNormalizado,
+    idNotificacion?: string,
+  ): Promise<ResultadoEstado> {
     return this.uow.ejecutar(async (tx) => {
+      // Misma notificación recibida dos veces (reintento del courier o de la cola): sin efectos
+      if (idNotificacion && !(await tx.eventos.registrar(idNotificacion, 'EstadoCourier'))) {
+        return 'ignorado';
+      }
       const envio = await tx.envios.obtenerPorGuia(entrada.courierId, entrada.guia);
       if (!envio) throw new NoEncontradoError(`Guía no encontrada: ${entrada.guia}`);
       if (!(await tx.couriers.transicionPermitida(envio.estado, entrada.estado))) {

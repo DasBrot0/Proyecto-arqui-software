@@ -268,8 +268,9 @@ services:
       <<: *entorno-comun
       DATABASE_URL: postgres://qhatu:qhatu@postgres:5432/logistica
       CLAVE_MAESTRA_DATOS: solo-desarrollo-cambiar-esta-clave # en AWS: Secrets Manager
-      SECRETOS_WEBHOOK_COURIERS: courier-rapido=desarrollo-rapido,courier-andino=desarrollo-andino
+      SECRETOS_WEBHOOK_COURIERS: courier-rapido=desarrollo-rapido,courier-andino=desarrollo-andino,courier-provincia=desarrollo-provincia
       COURIERS_PORCENTAJE_FALLAS: ${COURIERS_PORCENTAJE_FALLAS:-0}
+      COURIERS_FALLAS: ${COURIERS_FALLAS:-} # por courier, p. ej. courier-provincia=100 (ESC-LOG-01)
     depends_on: *depende-infra
     ports:
       - '3004:3000'

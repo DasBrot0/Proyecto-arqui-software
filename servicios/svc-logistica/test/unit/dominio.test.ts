@@ -95,8 +95,8 @@ describe('Envíos: asignación, estados y EntregaConfirmada', () => {
 
   it('si el courier de API falla, reasigna al siguiente (interruptor por courier)', async () => {
     const e = entorno(100);
-    // Sin el courier por archivo, el más barato es courier-rapido, que está caído
-    await e.envios.cambiarModoIntegracion('courier-provincia', 'API');
+    // Sin courier-provincia, el más barato es courier-rapido, que está caído
+    e.almacen.estado.couriers.get('courier-provincia')!.activo = false;
     const envio = await e.envios.alCrearSubpedido(subpedidoCreado('Lince'));
     expect(envio).toMatchObject({ estado: 'GUIA_GENERADA', courierId: 'courier-andino' });
     expect(e.fachada.estaAbierto('courier-rapido')).toBe(true);
@@ -115,7 +115,7 @@ describe('Envíos: asignación, estados y EntregaConfirmada', () => {
   it('aplica estados en orden, ignora duplicados/tardíos y publica EntregaConfirmada una vez', async () => {
     const e = entorno();
     const evento = subpedidoCreado('San Isidro');
-    await e.envios.cambiarModoIntegracion('courier-provincia', 'API');
+    e.almacen.estado.couriers.get('courier-provincia')!.activo = false;
     const envio = (await e.envios.alCrearSubpedido(evento))!;
     expect(envio.courierId).toBe('courier-rapido');
     const guia = envio.guia!;
@@ -176,7 +176,7 @@ describe('Envíos: asignación, estados y EntregaConfirmada', () => {
 
   it('PedidoCancelado anula los envíos no recogidos y avisa al courier (idempotente)', async () => {
     const e = entorno();
-    await e.envios.cambiarModoIntegracion('courier-provincia', 'API');
+    e.almacen.estado.couriers.get('courier-provincia')!.activo = false;
     const evento = subpedidoCreado('Lince');
     const envio = (await e.envios.alCrearSubpedido(evento))!;
     const cancelacion = pedidoCancelado(envio.pedidoId);
@@ -197,6 +197,54 @@ describe('Envíos: asignación, estados y EntregaConfirmada', () => {
       fecha: new Date(),
     });
     expect(await e.envios.alCancelarPedido(pedidoCancelado(envio.pedidoId))).toEqual([]);
+  });
+});
+
+describe('ESC-LOG-01: interruptor por courier con los valores de ADR-LOG-05', () => {
+  it('tras 5 fallas abre el circuito, deja de llamar al courier caído y reasigna (0 sin guía)', async () => {
+    // Valores de producción: 5 s, 50% de fallas, al menos 5 llamadas, prueba a los 60 s
+    const e = entorno(0, 100, 'produccion');
+    await e.envios.cambiarModoIntegracion('courier-provincia', 'API');
+    const envios = [];
+    for (let i = 0; i < 7; i++)
+      envios.push(await e.envios.alCrearSubpedido(subpedidoCreado('Lince')));
+    // Todos obtienen guía con el siguiente courier más barato: 0 subpedidos sin despachar
+    expect(envios.every((v) => v!.estado === 'GUIA_GENERADA')).toBe(true);
+    expect(new Set(envios.map((v) => v!.courierId))).toEqual(new Set(['courier-rapido']));
+    // Abierto el circuito, las llamadas 6 y 7 fallan rápido sin llegar al courier
+    expect(e.fachada.estaAbierto('courier-provincia')).toBe(true);
+    expect(e.provincia.llamadas).toBe(5);
+    const { registro } = await import('../../src/observabilidad/metricas');
+    expect(await registro.metrics()).toMatch(
+      /courier_interruptor_abierto\{[^}]*courier="courier-provincia"[^}]*\} 1/,
+    );
+  });
+});
+
+describe('ESC-LOG-07: cada courier informa con su propio formato', () => {
+  it('el adaptador de Andino lee su JSON y el estado se registra igual que los demás', async () => {
+    const e = entorno();
+    e.almacen.estado.couriers.get('courier-provincia')!.activo = false;
+    e.almacen.estado.couriers.get('courier-rapido')!.activo = false;
+    const envio = (await e.envios.alCrearSubpedido(subpedidoCreado('Lince')))!;
+    expect(envio.courierId).toBe('courier-andino');
+    const andino = (situacion: string, extra: Record<string, unknown> = {}) =>
+      e.envios.registrarEstadoWebhook('courier-andino', {
+        numero_guia: envio.guia,
+        situacion,
+        fecha_hora: new Date().toISOString(),
+        ...extra,
+      });
+    expect(await andino('EN_RUTA')).toBe('aplicado');
+    expect(await andino('ENTREGADO', { prueba: { clase: 'FIRMA', enlace: 'firma-123' } })).toBe(
+      'aplicado',
+    );
+    // El formato estándar no sirve para Andino: su adaptador exige sus campos
+    await expect(
+      e.envios.registrarEstadoWebhook('courier-andino', { guia: envio.guia, estado: 'ENTREGADO' }),
+    ).rejects.toThrow(SolicitudInvalidaError);
+    const entrega = e.almacen.eventos.find((ev) => ev.tipo === 'EntregaConfirmada')!;
+    expect(entrega.datos).toMatchObject({ evidencia: { tipo: 'firma', ref: 'firma-123' } });
   });
 });
 

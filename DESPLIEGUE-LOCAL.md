@@ -208,28 +208,81 @@ docker compose exec postgres psql -U qhatu -d pagos -c "select * from compensaci
 
 Observar: `PedidoCancelado` → Pagos registra la compensación y publica `ReembolsoEmitido` → Pedidos marca `reembolsado`, Catálogo repone stock, Logística anula la guía. `PASARELA_SIMULADA_RESULTADO=rechazado docker compose up -d svc-pagos` demuestra la rama `PagoRechazado` (el pedido se cancela sin cobro).
 
-### 7.6 Strangler Fig y Pipe-and-Filter — `svc-logistica` / `logistica-importador`
+### 7.6 Logística — `svc-logistica` / `logistica-importador` (módulo 4, SANTIN)
 
-`courier.modo_integracion` (`ARCHIVO` | `API`) decide por courier si los estados llegan por archivo (importador) o por webhook firmado.
+Se presentan 4 escenarios. Antes: `docker compose up -d --build svc-logistica` (toma los cambios del módulo). Variables útiles:
 
 ```bash
-docker compose exec postgres psql -U qhatu -d logistica -At -c \
-  "select guia from envio where courier_id='courier-provincia' and estado='GUIA_GENERADA' limit 1"
+COORD='-H X-Usuario-Id:cccccccc-cccc-4ccc-8ccc-cccccccccccc -H X-Rol:coordinador'
+ULTIMO="docker compose exec -T postgres psql -U qhatu -d logistica -At -c"
+# subpedido del último envío creado:
+$ULTIMO "select subpedido_id, courier_id, guia, estado from envio order by estado_actualizado_en desc limit 1"
+```
+
+**A. ESC-LOG-07 + Pipe-and-Filter (interoperabilidad, courier por archivo).** Con la semilla, `courier-provincia` (modo `ARCHIVO`) es el más barato: cada compra genera una guía `ARC-…`.
+
+```bash
+node infra/local/demo/compra-en-vivo.mjs
+$ULTIMO "select guia from envio where courier_id='courier-provincia' and estado='GUIA_GENERADA' limit 1"
 # con esa guía (p. ej. ARC-4AB4C29A):
-printf 'guia,estado,fecha,evidencia_tipo,evidencia_ref\nARC-4AB4C29A,20,2026-12-03T10:00:00Z,,\nARC-4AB4C29A,40,2026-12-03T12:00:00Z,firma,firma-demo-001\n' \
+printf 'guia,estado,fecha,evidencia_tipo,evidencia_ref\nARC-4AB4C29A,20,2026-12-03T10:00:00Z,,\nARC-4AB4C29A,40,2026-12-03T12:00:00Z,firma,firma-demo-001\nARC-4AB4C29A,99,2026-12-03T12:00:00Z,,\n' \
   > infra/local/archivos-couriers/courier-provincia/entrega.csv
 docker compose --profile importador run --rm logistica-importador
 ```
 
-Observar el reporte «Importación de estados terminada» (filas aplicadas y rechazadas), el archivo movido a `procesados/`, el envío en `ENTREGADO` y `EntregaConfirmada` en Pedidos, Pagos y Vendedores. Migrar un courier: `PATCH /v1/couriers/courier-provincia {"modoIntegracion":"API"}` con `X-Rol: coordinador`; desde ahí el importador lo ignora y su webhook (`POST /v1/webhooks/couriers/:id` con firma HMAC) queda activo.
+Observar: el reporte «Importación de estados terminada» (2 filas aplicadas y 1 rechazada con el motivo «Estado sin equivalencia: 99»), el archivo en `procesados/`, el envío en `ENTREGADO` con el estado original `40` en `estado_envio`, y `EntregaConfirmada` en los logs de Pagos y Vendedores.
+
+**B. ESC-STRANGLER-01 (mantenibilidad): migrar `courier-provincia` a API sin desplegar, y revertir.**
+
+```bash
+curl -s -X PATCH localhost:3004/v1/couriers/courier-provincia $COORD -H 'content-type: application/json' -d '{"modoIntegracion":"API"}'
+node infra/local/demo/compra-en-vivo.mjs          # la nueva guía ya es PRV-… (generada por la API del courier)
+$ULTIMO "select subpedido_id, guia from envio order by estado_actualizado_en desc limit 1"
+```
+
+Observar: sin reiniciar ni desplegar nada, la siguiente asignación usa la API (`PRV-`), el importador ignora a `courier-provincia` y su webhook queda activo (paso C). `git diff main -- servicios/svc-pagos servicios/svc-vendedores servicios/svc-pedidos` vacío: 0 cambios en los consumidores. Al final de la demo, revertir con `{"modoIntegracion":"ARCHIVO"}`: el webhook de ese courier pasa a la DLQ con «integrado por archivo».
+
+**C. ESC-LOG-08 (interoperabilidad): entrega confirmada por webhook firmado.** Con el subpedido del paso B:
+
+```bash
+node infra/local/demo/logistica-webhook.mjs entregar <subpedidoId>
+docker compose logs --since 1m svc-logistica | grep -E "Estado de courier procesado"
+docker compose logs --since 1m svc-pagos svc-vendedores | grep -i EntregaConfirmada
+```
+
+Observar: cada webhook responde `202 {"encolado":true}` sin esperar a la base (cola `logistica.estados-courier` en http://localhost:15672, ADR-LOG-02); el log «Estado de courier procesado» trae `demoraMs` (recepción → aplicado); el script imprime los ms hasta que el seguimiento muestra `ENTREGADO`; `EntregaConfirmada` llega a Pagos y Vendedores tras el ciclo del outbox (≤ 5 s). **Medición local**: es una cota optimista (sin red real); muestra que el código mide y que el orden de magnitud es de segundos frente al minuto exigido, no el cumplimiento en producción.
+
+**D. ESC-LOG-05 (seguridad): notificaciones falsas de entrega.** Con otro subpedido en `GUIA_GENERADA` de un courier en API (repetir la compra del paso B):
+
+```bash
+node infra/local/demo/logistica-webhook.mjs ataques <subpedidoId>
+docker compose logs --since 1m svc-logistica | grep "Webhook de courier rechazado"
+```
+
+Observar: sin firma, firma inventada, secreto equivocado y mensaje reenviado con marca de tiempo de hace 6 min → `401`; el envío no cambia de estado (0 `EntregaConfirmada`); cada intento queda en el log con `courier`, `ip` y `motivo`, y en la métrica `webhook_rechazos_total{courier,motivo}` (`curl -s localhost:3004/metricas | grep webhook_rechazos`). Válido en local (no depende de la infraestructura).
+
+**E. ESC-LOG-01 (disponibilidad): un courier con API no responde.** Con `courier-provincia` en `API` (paso B), simular que solo ese courier cae:
+
+```bash
+COURIERS_FALLAS=courier-provincia=100 docker compose up -d svc-logistica
+for i in 1 2 3 4 5 6; do node infra/local/demo/compra-en-vivo.mjs > /dev/null; done
+$ULTIMO "select courier_id, count(*) from envio where estado_actualizado_en > now() - interval '5 min' group by 1"
+curl -s localhost:3004/metricas | grep courier_interruptor_abierto
+docker compose logs --since 3m svc-logistica | grep -E "no generó la guía|Interruptor de circuito abierto"
+docker compose up -d svc-logistica                 # restablecer (sin fallas)
+```
+
+Observar: los 6 subpedidos tienen guía de `courier-rapido` (0 sin despachar); tras 5 fallas el log «Interruptor de circuito abierto» y `courier_interruptor_abierto{courier="courier-provincia"} 1`; desde ahí las llamadas a ese courier fallan al instante sin esperar los 5 s. Los demás couriers no se ven afectados. Lo que no se prueba en local: el reintento cada 10 min durante 2 h con cola y alerta SNS (en el código es una tarea cada 60 s, `INTERVALO_REINTENTO_GUIAS_MS`).
+
+Pruebas automatizadas de los mismos escenarios: `npm test -w @qhatu/svc-logistica` (`test/unit/dominio.test.ts`: «ESC-LOG-01: interruptor…», «ESC-LOG-07…»; `test/integracion/api.test.ts`: «ESC-LOG-05…», «Strangler Fig…»).
 
 ### 7.7 Disponibilidad: interruptores y respaldos
 
 | Escenario | Cómo provocarlo | Qué observar |
 |---|---|---|
 | ESC-PED-01: Logística no responde en el checkout | `docker compose stop svc-logistica`, hacer un checkout a Miraflores | `201` con `"envio":"10.00"` (tarifa de respaldo) y log «Cotización no disponible; se usa la tarifa de respaldo». `docker compose start svc-logistica` |
-| ESC-CAT-01: falla el índice de búsqueda | Paso a paso en 7.12 | `503 {"modo":"degradado"}` con `Retry-After: 30`; la web muestra el árbol de categorías y las fichas siguen abriendo |
-| Courier con API caído | `COURIERS_PORCENTAJE_FALLAS=100 docker compose up -d svc-logistica` | métrica `courier_interruptor_abierto` y reasignación al siguiente courier |
+| ESC-CAT-01: falla el índice de búsqueda | Paso a paso en 7.13 | `503 {"modo":"degradado"}` con `Retry-After: 30`; la web muestra el árbol de categorías y las fichas siguen abriendo |
+| ESC-LOG-01: un courier con API caído | `COURIERS_FALLAS=courier-provincia=100 docker compose up -d svc-logistica` (ver 7.6 E) | métrica `courier_interruptor_abierto` y reasignación al siguiente courier |
 | Proveedor de identidad caído (ESC-VEN-01) | `PROVEEDOR_IDENTIDAD_FALLAS=100 docker compose up -d svc-vendedores` y registrar un vendedor | el registro se acepta en `PENDIENTE` y se verifica al restablecer |
 | Redis caído (Cache-Aside) | `docker compose stop redis` | el catálogo lee de PostgreSQL (7.1) |
 
