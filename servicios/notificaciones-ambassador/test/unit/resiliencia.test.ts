@@ -114,6 +114,19 @@ describe('EnviadorResiliente', () => {
     enviador.cerrar();
   });
 
+  it('comparte un solo envío entre dos solicitudes simultáneas', async () => {
+    const wa = new ProveedorSimulado('wa', 0, 10);
+    const enviador = enviadorCon(wa);
+    const m = mensaje();
+    try {
+      const [a, b] = await Promise.all([enviador.enviar(m), enviador.enviar(m)]);
+      expect(a).toEqual(b);
+      expect(wa.enviados).toHaveLength(1);
+    } finally {
+      enviador.cerrar();
+    }
+  });
+
   it('reintenta una falla intermitente del proveedor', async () => {
     let llamadas = 0;
     const whatsapp = new ProveedorSimulado('wa', 50, 0, () => (llamadas++ < 2 ? 0 : 0.99));
