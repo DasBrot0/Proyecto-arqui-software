@@ -12,6 +12,14 @@ type Ejecutor = Pick<PoolClient, 'query'>;
 const COLUMNAS = `id, vendedor_id, categoria_id, titulo, descripcion, precio, stock, activo,
   oculto_por_suspension, estado_moderacion, atributos, unidades_vendidas, version, actualizado_en`;
 
+// Upsert armado una sola vez con constantes del módulo; los valores siempre van como parámetros.
+const SQL_GUARDAR_PRODUCTO = `INSERT INTO producto (${COLUMNAS})
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+  ON CONFLICT (id) DO UPDATE SET categoria_id = $3, titulo = $4, descripcion = $5,
+    precio = $6, stock = $7, activo = $8, oculto_por_suspension = $9,
+    estado_moderacion = $10, atributos = $11, unidades_vendidas = $12, version = $13,
+    actualizado_en = $14`;
+
 interface FilaProducto {
   id: string;
   vendedor_id: string;
@@ -100,30 +108,22 @@ function transaccion(c: Ejecutor, validador?: ValidadorEventos): Transaccion {
           (pagina - 1) * tamano,
         ]),
       guardar: async (p) => {
-        await c.query(
-          `INSERT INTO producto (${COLUMNAS})
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-           ON CONFLICT (id) DO UPDATE SET categoria_id = $3, titulo = $4, descripcion = $5,
-             precio = $6, stock = $7, activo = $8, oculto_por_suspension = $9,
-             estado_moderacion = $10, atributos = $11, unidades_vendidas = $12, version = $13,
-             actualizado_en = $14`,
-          [
-            p.id,
-            p.vendedorId,
-            p.categoriaId,
-            p.titulo,
-            p.descripcion,
-            p.precio,
-            p.stock,
-            p.activo,
-            p.ocultoPorSuspension,
-            p.estadoModeracion,
-            JSON.stringify(p.atributos),
-            p.unidadesVendidas,
-            p.version,
-            p.actualizadoEn,
-          ],
-        );
+        await c.query(SQL_GUARDAR_PRODUCTO, [
+          p.id,
+          p.vendedorId,
+          p.categoriaId,
+          p.titulo,
+          p.descripcion,
+          p.precio,
+          p.stock,
+          p.activo,
+          p.ocultoPorSuspension,
+          p.estadoModeracion,
+          JSON.stringify(p.atributos),
+          p.unidadesVendidas,
+          p.version,
+          p.actualizadoEn,
+        ]);
       },
       // Bloquea la fila: dos pagos simultáneos del mismo producto se aplican uno tras otro
       descontarStock: async (id, cantidad) => {
