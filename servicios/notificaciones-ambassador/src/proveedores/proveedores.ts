@@ -3,10 +3,10 @@ import { ErrorProveedor, type Mensaje, type ProveedorMensajeria } from '../domin
 
 type Fetch = typeof fetch;
 
-function errorPorStatus(nombre: string, status: number, detalle: string): ErrorProveedor {
+function errorPorStatus(nombre: string, status: number): ErrorProveedor {
   // 429 y 5xx son transitorios; el resto de 4xx es un rechazo definitivo
-  const reintentable = status === 429 || status >= 500;
-  return new ErrorProveedor(`${nombre} respondió ${status}: ${detalle}`, reintentable, status);
+  const reintentable = status === 408 || status === 429 || status >= 500;
+  return new ErrorProveedor(`${nombre} respondió ${status}`, reintentable, status);
 }
 
 // WhatsApp Business Cloud API: mensaje de plantilla aprobada. El token lo lee el ambassador
@@ -21,9 +21,10 @@ export class WhatsAppCloudApi implements ProveedorMensajeria {
     private readonly fetchFn: Fetch = fetch,
   ) {}
 
-  async enviar(m: Mensaje): Promise<{ proveedorMensajeId: string }> {
+  async enviar(m: Mensaje, signal?: AbortSignal): Promise<{ proveedorMensajeId: string }> {
     const res = await this.fetchFn(`${this.apiUrl}/messages`, {
       method: 'POST',
+      signal,
       headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
       body: JSON.stringify({
         messaging_product: 'whatsapp',
@@ -41,7 +42,7 @@ export class WhatsAppCloudApi implements ProveedorMensajeria {
         },
       }),
     });
-    if (!res.ok) throw errorPorStatus(this.nombre, res.status, await res.text());
+    if (!res.ok) throw errorPorStatus(this.nombre, res.status);
     const cuerpo = (await res.json()) as { messages?: { id: string }[] };
     return { proveedorMensajeId: cuerpo.messages?.[0]?.id ?? randomUUID() };
   }
@@ -60,9 +61,10 @@ export class CorreoHttp implements ProveedorMensajeria {
     private readonly fetchFn: Fetch = fetch,
   ) {}
 
-  async enviar(m: Mensaje): Promise<{ proveedorMensajeId: string }> {
+  async enviar(m: Mensaje, signal?: AbortSignal): Promise<{ proveedorMensajeId: string }> {
     const res = await this.fetchFn(this.apiUrl, {
       method: 'POST',
+      signal,
       headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json' },
       body: JSON.stringify({
         remitente: this.remitente,
@@ -71,7 +73,7 @@ export class CorreoHttp implements ProveedorMensajeria {
         datos: m.datos,
       }),
     });
-    if (!res.ok) throw errorPorStatus(this.nombre, res.status, await res.text());
+    if (!res.ok) throw errorPorStatus(this.nombre, res.status);
     const cuerpo = (await res.json()) as { messageId?: string };
     return { proveedorMensajeId: cuerpo.messageId ?? randomUUID() };
   }
@@ -88,11 +90,12 @@ export class ProveedorSimulado implements ProveedorMensajeria {
     private readonly aleatorio: () => number = Math.random,
   ) {}
 
-  async enviar(m: Mensaje): Promise<{ proveedorMensajeId: string }> {
+  async enviar(m: Mensaje, signal?: AbortSignal): Promise<{ proveedorMensajeId: string }> {
     if (this.latenciaMs > 0) await new Promise((r) => setTimeout(r, this.latenciaMs));
     if (this.aleatorio() * 100 < this.porcentajeFallas) {
       throw new ErrorProveedor(`${this.nombre}: falla simulada`, true, 503);
     }
+    signal?.throwIfAborted();
     this.enviados.push(m);
     return { proveedorMensajeId: `${this.nombre}-${randomUUID()}` };
   }
