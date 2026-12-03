@@ -126,7 +126,7 @@ describe('procesarMensaje (consumidor AMQP)', () => {
 });
 
 describe('ESC-PED-02: reintentos con espera creciente (ADR-TAC-PED-02)', () => {
-  it('espera 30 s, 1, 2 y 4 min y luego cada 5 min hasta 48 intentos (unas 4 h)', () => {
+  it('espera 30 s, 1, 2 y 4 min y luego cada 5 min hasta 48 intentos (unas 3.7 h)', () => {
     expect(MAX_INTENTOS).toBe(48);
     const esperas = Array.from({ length: MAX_INTENTOS - 1 }, (_, i) => colaDeEspera(i + 1));
     expect(esperas.slice(0, 5).map((e) => e.cola)).toEqual([

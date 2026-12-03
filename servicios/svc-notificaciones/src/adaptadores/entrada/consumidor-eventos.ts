@@ -29,7 +29,7 @@ const REINTENTOS = [
   { cola: 'notificaciones.reintento-5m', ttl: 300000 },
 ];
 
-// ADR-TAC-PED-02: 30 s, 1, 2 y 4 min y luego cada 5 min hasta 48 intentos (unas 4 h); después, DLQ.
+// ADR-TAC-PED-02: 30 s, 1, 2 y 4 min y luego cada 5 min hasta 48 intentos (unas 3.7 h); después, DLQ.
 export const MAX_INTENTOS = Number(process.env.NOTIFICACIONES_MAX_INTENTOS ?? 48);
 
 // Cola de espera del intento n (1, 2, ...): la última (5 min) se repite hasta agotar los intentos
