@@ -16,3 +16,6 @@ Thumbs.db
 *.tfstate
 *.tfstate.*
 crash.log
+
+# Archivos ya importados por logistica-importador en local
+infra/local/archivos-couriers/**/procesados/

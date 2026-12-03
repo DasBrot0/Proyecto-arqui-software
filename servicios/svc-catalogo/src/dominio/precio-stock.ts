@@ -8,6 +8,7 @@ export type EstadoProducto = 'disponible' | 'agotado' | 'no_disponible';
 
 export interface Producto {
   id: string;
+  vendedorId?: string;
   precio: number;
   stock: number;
   activo: boolean;
@@ -23,6 +24,7 @@ export interface ItemPrecioStock {
   estado: EstadoProducto;
   version: number;
   actualizadoEn: string;
+  vendedorId?: string; // opcional (cambio compatible): Pedidos divide el carrito por vendedor
 }
 
 export class SolicitudInvalidaError extends Error {}
@@ -69,5 +71,6 @@ export function aItemPrecioStock(producto: Producto): ItemPrecioStock {
     estado: determinarEstado(producto),
     version: producto.version,
     actualizadoEn: producto.actualizadoEn.toISOString(),
+    ...(producto.vendedorId ? { vendedorId: producto.vendedorId } : {}),
   };
 }

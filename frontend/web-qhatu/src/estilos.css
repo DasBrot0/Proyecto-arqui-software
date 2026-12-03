@@ -1,0 +1,105 @@
+:root {
+  --fondo: #f7f7f5;
+  --texto: #1d1d1b;
+  --acento: #0b5fff;
+  --borde: #d9d9d4;
+  font-family: system-ui, sans-serif;
+  color: var(--texto);
+  background: var(--fondo);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fondo: #161616;
+    --texto: #eeeeea;
+    --borde: #3a3a38;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--fondo);
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+h1 {
+  cursor: pointer;
+  color: var(--acento);
+}
+
+button {
+  padding: 8px 12px;
+  border: 1px solid var(--borde);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+input {
+  padding: 8px;
+  border: 1px solid var(--borde);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+
+.caja-busqueda,
+.checkout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.caja-busqueda input {
+  flex: 1;
+  min-width: 0;
+}
+
+.grilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.tarjeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+
+.mensaje.error {
+  color: #c62828;
+}
+
+.asistente {
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 16px 0;
+}
+
+.tarjeta small {
+  color: #555;
+}
+
+.conexion.conectado {
+  color: #2e7d32;
+}
+
+.conexion.reconectando {
+  color: #c62828;
+}

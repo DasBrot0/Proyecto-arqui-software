@@ -1,7 +1,8 @@
-# Estado remoto en S3 con cifrado y bloqueo por archivo (sin DynamoDB)
+# Estado remoto en S3 con cifrado y bloqueo por archivo .tflock (use_lockfile, sin DynamoDB).
+# El bucket se crea con infra/terraform/bootstrap y se pasa al iniciar:
+#   terraform init -backend-config=../backend.hcl
 terraform {
   backend "s3" {
-    bucket       = "qhatu-terraform-estado" # bucket creado aparte, antes del primer apply
     key          = "staging/terraform.tfstate"
     region       = "sa-east-1"
     encrypt      = true

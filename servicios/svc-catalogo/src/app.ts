@@ -1,40 +1,70 @@
 import express, { type ErrorRequestHandler } from 'express';
-import { RepositorioProductosMemoria } from './adaptadores/salida/repositorio-productos-memoria';
+import {
+  AlmacenArchivosMemoria,
+  AlmacenCatalogoMemoria,
+  CacheMemoria,
+} from './adaptadores/salida/memoria/almacen-memoria';
+import { SanitizadorHtml } from './adaptadores/salida/terceros/sanitizador-html';
 import { rutasPreciosStock } from './api/precios-stock';
-import { SolicitudInvalidaError } from './dominio/precio-stock';
+import { rutasCargas, rutasInternas, rutasProductos } from './api/rutas';
+import { ProcesadorCargas } from './dominio/casos-uso/carga-masiva';
+import { ConsultasCatalogo } from './dominio/casos-uso/consultas';
+import { ComandosProductos } from './dominio/casos-uso/productos';
+import { NoEncontradoError, ProhibidoError, SolicitudInvalidaError } from './dominio/errores';
+import type { AlmacenArchivos, Cache, Sanitizador, UnidadDeTrabajo } from './dominio/puertos';
+import { log } from './observabilidad/log';
 import { medirSolicitudes, registro } from './observabilidad/metricas';
+import { rutasSalud } from './salud/salud';
 
-export function crearApp(repositorio = new RepositorioProductosMemoria()) {
+export interface Dependencias {
+  uow: UnidadDeTrabajo;
+  cache: Cache;
+  sanitizador: Sanitizador;
+  archivos: AlmacenArchivos;
+  porcentajeFallas: number;
+  verificarListo?: () => Promise<void>;
+}
+
+// Sin argumentos arma el servicio con adaptadores en memoria (pruebas y demo sin Docker).
+export function crearApp(deps: Partial<Dependencias> = {}) {
+  const uow = deps.uow ?? new AlmacenCatalogoMemoria();
+  const cache = deps.cache ?? new CacheMemoria();
+  const sanitizador = deps.sanitizador ?? new SanitizadorHtml();
+  const archivos = deps.archivos ?? new AlmacenArchivosMemoria();
+  const consultas = new ConsultasCatalogo(uow, cache);
+  const comandos = new ComandosProductos(uow, cache, sanitizador);
+  const cargas = new ProcesadorCargas(uow, archivos, sanitizador);
+
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '5mb' }));
   app.use(medirSolicitudes);
 
-  // Health check del ALB: solo responde si el proceso está vivo
-  app.get('/salud', (_req, res) => {
-    res.json({ estado: 'ok' });
-  });
+  app.use(rutasSalud(deps.verificarListo));
 
   app.get('/metricas', async (_req, res) => {
     res.type(registro.contentType).send(await registro.metrics());
   });
 
-  app.use('/v1/precios-stock', rutasPreciosStock(repositorio));
+  app.use('/v1/precios-stock', rutasPreciosStock(consultas, deps.porcentajeFallas ?? 0));
+  app.use('/v1/cargas', rutasCargas(cargas));
+  app.use('/v1/interno', rutasInternas(consultas));
+  app.use('/v1', rutasProductos(consultas, comandos));
 
   const manejarErrores: ErrorRequestHandler = (err, req, res, _next) => {
-    if (err instanceof SolicitudInvalidaError) {
+    if (err instanceof SolicitudInvalidaError || err?.type === 'entity.parse.failed') {
       res.status(400).json({ error: err.message });
       return;
     }
+    if (err instanceof ProhibidoError) {
+      res.status(403).json({ error: err.message });
+      return;
+    }
+    if (err instanceof NoEncontradoError) {
+      res.status(404).json({ error: err.message });
+      return;
+    }
     // Log estructurado en una línea JSON para que CloudWatch Logs / Loki puedan filtrarlo
-    console.error(
-      JSON.stringify({
-        nivel: 'error',
-        servicio: 'svc-catalogo',
-        ruta: req.originalUrl,
-        mensaje: err instanceof Error ? err.message : String(err),
-        fecha: new Date().toISOString(),
-      }),
-    );
+    log('error', err instanceof Error ? err.message : String(err), { ruta: req.originalUrl });
     res.status(500).json({ error: 'Error interno' });
   };
   app.use(manejarErrores);
