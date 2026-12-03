@@ -16,6 +16,7 @@ import { ServicioResenas } from '../../src/dominio/resenas';
 import {
   esperaReintento,
   ESPERA_MAXIMA_MS,
+  MOTIVO_DOCUMENTO_ALTERADO,
   ServicioVendedores,
   validarDocumento,
 } from '../../src/dominio/vendedores';
@@ -44,7 +45,7 @@ function entregaConfirmada(datos: Record<string, unknown>) {
 
 async function entregar(
   e: ReturnType<typeof entorno>,
-  compradorId: string | undefined = randomUUID(),
+  compradorId: string | null = randomUUID(), // null: el evento llega sin compradorId
   entregadoEn = e.reloj.ahora,
 ) {
   const datos = {
@@ -116,6 +117,7 @@ describe('Registro y verificación de vendedores', () => {
       verificados: 1,
       observados: 1,
       reintentos: 0,
+      alterados: 0,
     });
     expect(await e.vendedores.puedePublicar(ok)).toBe(true);
     expect((await e.vendedores.estadoPropio(obs)).estado).toBe('OBSERVADO');
@@ -323,5 +325,142 @@ describe('Adaptadores', () => {
     const c = new CifradorAesGcm(randomUUID());
     expect(c.indiceCiego('DNI:1')).toBe(c.indiceCiego('DNI:1'));
     expect(c.cifrar('1')).not.toBe(c.cifrar('1'));
+  });
+});
+
+describe('ESC-VEN-01: reintento de la verificación cuando el proveedor cae', () => {
+  it('acepta el 100% de los registros durante la falla y verifica a lo más 15 min después de restablecerse', async () => {
+    const almacen = new AlmacenVendedoresMemoria(validador);
+    const reloj = { ahora: new Date('2026-11-20T10:00:00Z') };
+    const proveedor = { fallas: 100 };
+    const vendedores = new ServicioVendedores(
+      almacen,
+      {
+        // Simulado cuyo porcentaje de fallas cambia durante la prueba
+        verificar: (tipo, numero, nombre) =>
+          new ProveedorIdentidadSimulado(proveedor.fallas, () => 0).verificar(tipo, numero, nombre),
+      },
+      new CifradorAesGcm(randomUUID()),
+      () => reloj.ahora,
+    );
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    for (const [i, id] of ids.entries()) {
+      const vista = await vendedores.registrar(id, {
+        nombre: `Tienda ${i}`,
+        tipoDocumento: 'DNI',
+        numeroDocumento: `1234567${i}`,
+      });
+      expect(vista.estado).toBe('PENDIENTE'); // aceptado aunque el proveedor esté caído
+    }
+    // El proveedor sigue caído durante varias horas: los intentos se espacian hasta 15 min
+    for (let minuto = 0; minuto < 240; minuto++) {
+      await vendedores.verificarPendientes();
+      reloj.ahora = new Date(reloj.ahora.getTime() + 60_000);
+    }
+    const v = almacen.estado.vendedores.get(ids[0])!;
+    expect(v.estado).toBe('PENDIENTE');
+    expect(v.proximoIntentoEn!.getTime() - reloj.ahora.getTime()).toBeLessThanOrEqual(
+      ESPERA_MAXIMA_MS,
+    );
+
+    // Se restablece el proveedor: en 15 min o menos todos quedan verificados
+    proveedor.fallas = 0;
+    const restablecido = reloj.ahora.getTime();
+    while (ids.some((id) => almacen.estado.vendedores.get(id)!.estado === 'PENDIENTE')) {
+      await vendedores.verificarPendientes();
+      reloj.ahora = new Date(reloj.ahora.getTime() + 60_000);
+      expect(reloj.ahora.getTime() - restablecido).toBeLessThanOrEqual(ESPERA_MAXIMA_MS + 60_000);
+    }
+    expect(ids.map((id) => almacen.estado.vendedores.get(id)!.estado)).toEqual([
+      'VERIFICADO',
+      'VERIFICADO',
+      'VERIFICADO',
+    ]);
+  });
+});
+
+describe('ESC-VEN-11: dato cifrado alterado en la base', () => {
+  it('el cifrador AES-GCM detecta la alteración al descifrar', () => {
+    const c = new CifradorAesGcm(randomUUID());
+    const [iv, etiqueta] = c.cifrar('12345678').split('.');
+    const alterado = [iv, etiqueta, Buffer.from('87654321').toString('base64')].join('.');
+    expect(() => c.descifrar(alterado)).toThrow();
+  });
+
+  it('un registro alterado pasa a OBSERVADO con motivo y no bloquea al resto del lote', async () => {
+    const e = entorno();
+    const alterado = randomUUID();
+    const sano = randomUUID();
+    await e.vendedores.registrar(alterado, {
+      nombre: 'A',
+      tipoDocumento: 'DNI',
+      numeroDocumento: '12345678',
+    });
+    await e.vendedores.registrar(sano, {
+      nombre: 'B',
+      tipoDocumento: 'DNI',
+      numeroDocumento: '87654321',
+    });
+    // El atacante cambia el documento cifrado directamente en la base
+    const v = e.almacen.estado.vendedores.get(alterado)!;
+    const [iv, etiqueta] = v.documentoCifrado.split('.');
+    v.documentoCifrado = [iv, etiqueta, Buffer.from('11111111').toString('base64')].join('.');
+
+    expect(await e.vendedores.verificarPendientes()).toEqual({
+      verificados: 1,
+      observados: 0,
+      reintentos: 0,
+      alterados: 1,
+    });
+    expect(await e.vendedores.estadoPropio(alterado)).toMatchObject({
+      estado: 'OBSERVADO',
+      motivo: MOTIVO_DOCUMENTO_ALTERADO,
+    });
+    expect((await e.vendedores.estadoPropio(sano)).estado).toBe('VERIFICADO');
+    // No vuelve a intentarse: el lote siguiente está vacío
+    expect(await e.vendedores.verificarPendientes()).toEqual({
+      verificados: 0,
+      observados: 0,
+      reintentos: 0,
+      alterados: 0,
+    });
+  });
+
+  it('ningún endpoint ni vista devuelve el documento en claro', async () => {
+    const e = entorno();
+    const id = randomUUID();
+    await e.vendedores.registrar(id, {
+      nombre: 'A',
+      tipoDocumento: 'DNI',
+      numeroDocumento: '12345678',
+    });
+    await e.vendedores.verificarPendientes();
+    const vistas = [
+      await e.vendedores.estadoPropio(id),
+      await e.vendedores.perfil(id),
+      await e.vendedores.listarObservados(),
+    ];
+    expect(JSON.stringify(vistas)).not.toContain('12345678');
+  });
+});
+
+describe('ESC-VEN-06 (bloqueo al escribir): EntregaConfirmada sin compradorId', () => {
+  it('rechaza la reseña de cualquier usuario si el evento no trajo compradorId', async () => {
+    const e = entorno();
+    const entrega = await entregar(e, null);
+    expect(e.almacen.estado.entregas.get(entrega.subpedidoId)!.compradorId).toBeNull();
+    await expect(
+      e.resenas.registrar(randomUUID(), { subpedidoId: entrega.subpedidoId, calificacion: 5 }),
+    ).rejects.toThrow(NoEncontradoError);
+    expect(await e.resenas.listar(entrega.vendedorId)).toHaveLength(0);
+  });
+
+  it('tampoco permite abrir una disputa sobre ese subpedido', async () => {
+    const e = entorno();
+    const entrega = await entregar(e, null);
+    await expect(
+      e.disputas.abrir(randomUUID(), { subpedidoId: entrega.subpedidoId, motivo: 'x' }),
+    ).rejects.toThrow(NoEncontradoError);
+    expect(e.almacen.eventos).toHaveLength(0);
   });
 });

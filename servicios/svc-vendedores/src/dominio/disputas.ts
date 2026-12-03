@@ -38,7 +38,8 @@ export class ServicioDisputas {
     const ahora = this.reloj();
     return this.uow.ejecutar(async (tx) => {
       const entrega = await tx.entregas.obtener(subpedidoId);
-      if (!entrega || (entrega.compradorId && entrega.compradorId !== compradorId)) {
+      // Igual que en las reseñas: sin compradorId conocido no se puede abrir (falla cerrada)
+      if (!entrega || !entrega.compradorId || entrega.compradorId !== compradorId) {
         throw new NoEncontradoError('Subpedido no encontrado');
       }
       const vence = entrega.entregadoEn.getTime() + this.diasPeriodoReclamo * DIA_MS;
