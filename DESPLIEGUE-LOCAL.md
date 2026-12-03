@@ -133,7 +133,7 @@ Qué pasa por dentro (saga coreografiada sobre `qhatu.eventos`): `svc-pedidos` v
 
 Cada bloque indica qué se demuestra, cómo, qué observar y qué **no** se puede concluir en local.
 
-### 7.1 Cache-Aside — `svc-catalogo` (ESC-CAT-01, ESC-PED-05, ESC-CAT-07)
+### 7.1 Cache-Aside — `svc-catalogo` (ESC-CAT-03, ESC-CAT-01, ESC-PED-05, ESC-CAT-07)
 
 Ficha `cat:producto:{id}` (TTL 60 s) y árbol `cat:categorias` (TTL 600 s) en Redis; se invalidan al editar, al cambiar stock por eventos y al suspender un vendedor. Precio y stock del checkout **nunca** pasan por la caché. Código: `servicios/svc-catalogo/src/dominio/casos-uso/consultas.ts` (lectura), `productos.ts` y `eventos-entrantes.ts` (invalidación), `src/adaptadores/salida/redis/cache-redis.ts` (timeout 50 ms, nunca lanza).
 
@@ -271,7 +271,7 @@ La consulta 11 del mismo usuario en un minuto responde `429` (`asi:limite:{usuar
 
 ### 7.12 Módulo 3 (LUNA): escenarios presentados
 
-Cuatro escenarios con la cadena completa (escenario → ADR → código → prueba → demo). Antes de empezar: stack arriba (sección 2) y, en otra terminal, `docker compose logs -f svc-busqueda svc-catalogo svc-tiempo-real`.
+Escenarios con la cadena completa (escenario → ADR → código → prueba → demo): ESC-CAT-03 (rendimiento con Cache-Aside, demo en [7.1](#71-cache-aside--svc-catalogo-esc-cat-03-esc-cat-01-esc-ped-05-esc-cat-07)) y los cuatro de abajo. Antes de empezar: stack arriba (sección 2) y, en otra terminal, `docker compose logs -f svc-busqueda svc-catalogo svc-tiempo-real`.
 
 #### ESC-CAT-01 · Disponibilidad: búsqueda degradada (ADR-TAC-CAT-01 + Cache-Aside)
 
