@@ -9,6 +9,12 @@ export interface RepositorioProductos {
   obtener(id: string): Promise<ProductoCatalogo | null>;
   porVendedor(vendedorId: string): Promise<ProductoCatalogo[]>;
   listar(pagina: number, tamano: number): Promise<ProductoCatalogo[]>;
+  // Navegación por categorías (RF-CAT-06, ESC-CAT-01): solo productos visibles, más recientes primero
+  visiblesPorCategoria(
+    categoriaId: string,
+    pagina: number,
+    tamano: number,
+  ): Promise<ProductoCatalogo[]>;
   guardar(producto: ProductoCatalogo): Promise<void>;
   // Descuento atómico sin dejar el stock negativo; devuelve lo que realmente se descontó
   descontarStock(

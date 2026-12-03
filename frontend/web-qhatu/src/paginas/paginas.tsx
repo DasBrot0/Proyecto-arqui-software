@@ -5,19 +5,25 @@ import {
   Mensaje,
   TarjetaProducto,
 } from '../componentes/componentes';
+import { NavegacionDegradada } from '../componentes/navegacion-categorias';
 import { useConsulta } from '../hooks/useConsulta';
 import { api, ErrorApi } from '../servicios/api';
 
-// Búsqueda (RF-CAT-04): si la búsqueda está en modo degradado (503), se avisa sin romper la página.
+// Búsqueda (RF-CAT-04): si la búsqueda está en modo degradado (503, ESC-CAT-01), se muestra la
+// navegación por categorías de svc-catalogo, que no depende de OpenSearch.
 export function PaginaBusqueda({ alAbrir }: { alAbrir: (id: string) => void }) {
   const [texto, setTexto] = useState('');
-  const { datos, error, cargando } = useConsulta(() => api.buscar(texto), [texto]);
-  const degradada = error && error.includes('no disponible');
+  const { datos, error, falla, cargando, recargar } = useConsulta(() => api.buscar(texto), [texto]);
+  const degradada = falla instanceof ErrorApi && falla.estado === 503;
   return (
     <section>
       <CajaBusqueda alBuscar={setTexto} />
       {degradada ? (
-        <p className="mensaje">La búsqueda no está disponible ahora; intenta en unos minutos.</p>
+        <NavegacionDegradada
+          reintentarEn={(falla as ErrorApi).reintentarEn}
+          alReintentar={recargar}
+          alAbrir={alAbrir}
+        />
       ) : (
         <Mensaje error={error} cargando={cargando} />
       )}
@@ -59,7 +65,10 @@ export function PaginaFicha({
         <article className="ficha">
           <h2>{datos.titulo}</h2>
           <p className="precio">{formatearPrecio(datos.precio)}</p>
-          {/* La descripción ya llega sanitizada por svc-catalogo (ADR-TAC-CAT-06) */}
+          {/* La descripción ya llega sanitizada por svc-catalogo con lista blanca (ADR-TAC-CAT-06,
+              alternativa elegida: sanitizar al guardar). La suite de 118 cargas XSS de
+              svc-catalogo/test/integracion/xss.test.ts verifica que solo lleguen p, br, strong,
+              em, ul, ol y li sin atributos; por eso aquí se puede insertar como HTML. */}
           <div dangerouslySetInnerHTML={{ __html: datos.descripcion }} />
           <button disabled={datos.estado !== 'disponible'} onClick={agregar}>
             {datos.estado === 'disponible' ? 'Agregar al carrito' : 'Agotado'}

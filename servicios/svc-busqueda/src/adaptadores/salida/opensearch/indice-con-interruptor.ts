@@ -10,9 +10,13 @@ import type { IndiceProductos } from '../../../dominio/puertos';
 import { log } from '../../../observabilidad/log';
 import { registro } from '../../../observabilidad/metricas';
 
-// Interruptor de circuito (ADR-TAC-CAT-01): timeout de 800 ms por consulta y, si falla la mitad de
-// las solicitudes, pasa a modo degradado y responde 503 hasta que el índice se recupere.
+// Interruptor de circuito (ADR-TAC-CAT-01): timeout de 800 ms por consulta y, si falla el 50% o más
+// de las solicitudes en una ventana de 10 s con al menos 20 solicitudes, pasa a modo degradado y
+// responde 503 hasta que el índice se recupere (prueba una solicitud cada 30 s).
 export const TIMEOUT_CONSULTA_MS = 800;
+export const VENTANA_MS = 10_000;
+export const VOLUMEN_MINIMO = 20;
+export const ESPERA_REINTENTO_MS = 30_000;
 
 const modoDegradado = new Gauge({
   name: 'busqueda_modo_degradado',
@@ -32,8 +36,9 @@ export class IndiceConInterruptor implements IndiceProductos {
     const config = {
       timeout: opciones.timeoutMs ?? TIMEOUT_CONSULTA_MS,
       errorThresholdPercentage: 50,
-      resetTimeout: opciones.esperaReintentoMs ?? 30_000,
-      volumeThreshold: opciones.volumenMinimo ?? 5,
+      resetTimeout: opciones.esperaReintentoMs ?? ESPERA_REINTENTO_MS,
+      volumeThreshold: opciones.volumenMinimo ?? VOLUMEN_MINIMO,
+      rollingCountTimeout: VENTANA_MS,
     };
     this.consultas = new CircuitBreaker((c: ConsultaBusqueda) => indice.buscar(c), config);
     // Sugerencias: tiempo de espera de 150 ms (ADR-TAC-CAT-11)

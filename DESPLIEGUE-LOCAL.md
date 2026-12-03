@@ -133,7 +133,7 @@ Qué pasa por dentro (saga coreografiada sobre `qhatu.eventos`): `svc-pedidos` v
 
 Cada bloque indica qué se demuestra, cómo, qué observar y qué **no** se puede concluir en local.
 
-### 7.1 Cache-Aside — `svc-catalogo` (ESC-CAT-03, ESC-PED-05, ESC-CAT-07)
+### 7.1 Cache-Aside — `svc-catalogo` (ESC-CAT-03, ESC-CAT-01, ESC-PED-05, ESC-CAT-07)
 
 Ficha `cat:producto:{id}` (TTL 60 s) y árbol `cat:categorias` (TTL 600 s) en Redis; se invalidan al editar, al cambiar stock por eventos y al suspender un vendedor. Precio y stock del checkout **nunca** pasan por la caché. Código: `servicios/svc-catalogo/src/dominio/casos-uso/consultas.ts` (lectura), `productos.ts` y `eventos-entrantes.ts` (invalidación), `src/adaptadores/salida/redis/cache-redis.ts` (timeout 50 ms, nunca lanza).
 
@@ -150,7 +150,7 @@ npm run medir-cache -w @qhatu/svc-catalogo                       # N=100 fallos 
 - **Invalidación:** comprar la chompa (sección 6) y volver a pedir la ficha: `stock` y `version` cambian (el evento `PagoConfirmado` borró la clave).
 - **Degradación:** `docker compose stop redis` → la ficha sigue respondiendo 200 desde PostgreSQL y el log dice «Caché no disponible; se lee de la base». `docker compose start redis` para volver.
 - **Comparación con y sin caché:** `CATALOGO_REDIS_URL= docker compose up -d svc-catalogo` desactiva la caché; `npm run medir-cache` vuelve a medir. Restaurar con `docker compose up -d svc-catalogo`.
-- **Limitación:** en local los tiempos salen muy juntos (una medición de referencia dio p50 2.9 ms en fallo vs 1.7 ms en acierto). Muestra la tendencia y que el código mide; no valida «p95 ≤ 1 s con 400 búsquedas/s».
+- **Limitación:** en local los tiempos salen muy juntos (una medición de referencia dio p50 2.9 ms en fallo vs 1.7 ms en acierto). Muestra la tendencia y que el código mide (evidencia relativa); no valida ningún umbral de rendimiento de producción.
 
 Cache-aside análogo en `svc-vendedores` (perfil público `vendedor:perfil:{id}`, TTL 30 s): `curl localhost:3006/v1/vendedores/<id>` dos veces y `redis-cli TTL vendedor:perfil:<id>`.
 
@@ -228,7 +228,7 @@ Observar el reporte «Importación de estados terminada» (filas aplicadas y rec
 | Escenario | Cómo provocarlo | Qué observar |
 |---|---|---|
 | ESC-PED-01: Logística no responde en el checkout | `docker compose stop svc-logistica`, hacer un checkout a Miraflores | `201` con `"envio":"10.00"` (tarifa de respaldo) y log «Cotización no disponible; se usa la tarifa de respaldo». `docker compose start svc-logistica` |
-| ESC-CAT-01: falla el índice de búsqueda | `docker compose stop opensearch`, `curl "localhost:8080/v1/busqueda?q=chompa"` | `503 {"modo":"degradado"}` inmediato (interruptor), el resto del sitio sigue. `docker compose start opensearch` |
+| ESC-CAT-01: falla el índice de búsqueda | Paso a paso en 7.12 | `503 {"modo":"degradado"}` con `Retry-After: 30`; la web muestra el árbol de categorías y las fichas siguen abriendo |
 | Courier con API caído | `COURIERS_PORCENTAJE_FALLAS=100 docker compose up -d svc-logistica` | métrica `courier_interruptor_abierto` y reasignación al siguiente courier |
 | Proveedor de identidad caído (ESC-VEN-01) | `PROVEEDOR_IDENTIDAD_FALLAS=100 docker compose up -d svc-vendedores` y registrar un vendedor | el registro se acepta en `PENDIENTE` y se verifica al restablecer |
 | Redis caído (Cache-Aside) | `docker compose stop redis` | el catálogo lee de PostgreSQL (7.1) |
@@ -242,7 +242,7 @@ Observar el reporte «Importación de estados terminada» (filas aplicadas y rec
 | ESC-PAG-06: webhook sin firma | `curl -s -X POST localhost:3005/v1/webhooks/pasarela -H 'content-type: application/json' -d '{}'` | `401 Firma inválida` |
 | ESC-PED-06: rol incorrecto | `curl -s localhost:3002/v1/carrito -H 'X-Usuario-Id: 99999999-9999-4999-8999-999999999999'` (sin `X-Rol`) | `403 Rol no autorizado` |
 | ESC-PED-05: precio cambiado | checkout con `items:[{productoId, cantidad:1, precio:"1.00"}]` | `409` (el precio se valida contra Catálogo sin caché) |
-| ESC-CAT-06: HTML malicioso | publicar un producto con `<script>` en la descripción | la ficha lo devuelve sanitizado |
+| ESC-CAT-06: HTML malicioso | publicar un producto con `<script>` en la descripción (paso a paso en 7.12) | la ficha lo devuelve sanitizado; la suite de 118 cargas pasa |
 | Idempotencia del checkout | repetir `POST /v1/pedidos` con la misma `Idempotency-Key` | `200` con el mismo pedido, sin segundo cobro |
 
 ### 7.9 Carga masiva (Pipe-and-Filter) — `svc-catalogo-worker` (ESC-CAT-04, ESC-CAT-13)
@@ -337,6 +337,87 @@ docker compose logs --since 1m svc-vendedores | grep alterado
 Simplificaciones: dos claves derivadas de la clave maestra (no DEK por campo ni rotación); no existe un endpoint que descifre (no hay rol `verificador`), así que todo acceso al documento en claro se rechaza por construcción.
 
 **Seguridad adicional (ESC-VEN-06, solo el bloqueo al escribir).** Una reseña o disputa sobre un `EntregaConfirmada` sin `compradorId` responde `404` (prueba en `test/unit/dominio.test.ts`). El detector horario de reseñas sospechosas no está implementado.
+
+
+### 7.13 Módulo 3 (LUNA): escenarios presentados
+
+Escenarios con la cadena completa (escenario → ADR → código → prueba → demo): ESC-CAT-03 (rendimiento con Cache-Aside, demo en [7.1](#71-cache-aside--svc-catalogo-esc-cat-03-esc-cat-01-esc-ped-05-esc-cat-07)) y los cuatro de abajo. Antes de empezar: stack arriba (sección 2) y, en otra terminal, `docker compose logs -f svc-busqueda svc-catalogo svc-tiempo-real`.
+
+#### ESC-CAT-01 · Disponibilidad: búsqueda degradada (ADR-TAC-CAT-01 + Cache-Aside)
+
+Código: `servicios/svc-busqueda/src/adaptadores/salida/opensearch/indice-con-interruptor.ts` (800 ms; 50% de fallas en 10 s con al menos 20 solicitudes; prueba cada 30 s), `servicios/svc-busqueda/src/app.ts` (503 con `Retry-After: 30`), `servicios/svc-catalogo/src/api/rutas.ts` (`GET /v1/categorias` y `GET /v1/categorias/:id/productos`) y `frontend/web-qhatu/src/componentes/navegacion-categorias.tsx`. Pruebas: `npm test -w @qhatu/svc-busqueda` (`test/integracion/api.test.ts`: «ESC-CAT-01: tras 20 fallas abre el interruptor…» y el 503 con `Retry-After`) y `npm test -w @qhatu/svc-catalogo` (`test/integracion/api.test.ts`: «ESC-CAT-01: lista los productos visibles de una categoría…»).
+
+```bash
+docker compose stop opensearch
+for i in $(seq 1 22); do curl -s -o /dev/null -w "%{http_code} %{time_total}s\n" "localhost:8080/v1/busqueda?q=chompa"; done
+curl -si "localhost:8080/v1/busqueda?q=chompa" | grep -iE "^HTTP|retry-after|modo"   # 503, Retry-After: 30, {"modo":"degradado"}
+curl -s localhost:3007/metricas | grep busqueda_modo_degradado                        # 1
+curl -s localhost:8080/v1/categorias                                                  # árbol (Redis cat:categorias)
+curl -s localhost:8080/v1/categorias/55555555-5555-4555-8555-555555555556/productos   # Textiles → Chompa de alpaca
+```
+
+- **En la web** (http://localhost:8080): buscar «chompa» → aparece «La búsqueda por texto no está disponible ahora; vuelve a intentar en 30 s» con el árbol Artesanía › Textiles y Alimentos; clic en «Textiles» → «Chompa de alpaca» → la ficha abre (servida con Cache-Aside, ver 7.1).
+- **Qué observar:** las primeras solicitudes tardan hasta 800 ms (timeout); desde la 21.ª el 503 es inmediato (interruptor abierto) y el log dice `BusquedaModoDegradado: interruptor abierto hacia OpenSearch`.
+- **Recuperación:** `docker compose start opensearch`; a los 30 s el interruptor deja pasar una prueba y se cierra (log «Búsqueda recuperada»); el botón «Reintentar búsqueda» vuelve a mostrar resultados. Si el índice quedó vacío: `curl -X POST localhost:3007/v1/interno/reconstruccion -H 'X-Rol: admin-catalogo'`.
+- **Medición válida en local:** el tiempo hasta el modo degradado (segundos, frente a 1 min) y la respuesta inmediata con el circuito abierto. **No** se mide el 99.9% mensual (requiere Multi-AZ y operación real).
+
+#### ESC-CAT-06 · Seguridad: XSS en la descripción (ADR-TAC-CAT-06)
+
+Código: `servicios/svc-catalogo/src/adaptadores/salida/terceros/sanitizador-html.ts` (lista blanca `p, br, strong, em, ul, ol, li` sin atributos), usado en `src/dominio/casos-uso/productos.ts` y en el filtro `sanitizar` de `carga-masiva.ts`. Prueba: `servicios/svc-catalogo/test/integracion/xss.test.ts` con 118 cargas basadas en la hoja de evasión XSS de OWASP (`test/xss/cargas-xss.ts`), por el sanitizador, por la API (publicar → ficha) y por la carga masiva. Corre en `npm test` y en el CI.
+
+```bash
+npx vitest run test/integracion/xss.test.ts --root servicios/svc-catalogo   # 122 pruebas en verde
+V=66666666-6666-4666-8666-666666666666
+curl -s -X POST localhost:8080/v1/productos -H 'content-type: application/json' -H "X-Usuario-Id: $V" \
+  -d '{"titulo":"Manta XSS","descripcion":"<p>Tejida <strong>a mano</strong></p><img src=x onerror=alert(1)><script>alert(2)</script>","precio":"10.00","stock":1,"categoriaId":"55555555-5555-4555-8555-555555555556"}'
+curl -s localhost:8080/v1/productos/<productoId>     # "descripcion":"<p>Tejida <strong>a mano</strong></p>"
+```
+
+- **En la web:** abrir la ficha de «Manta XSS» (por categorías o por búsqueda): se ve el texto con negrita y no aparece ningún `alert`. La ficha inserta el HTML (`frontend/web-qhatu/src/paginas/paginas.tsx`, `dangerouslySetInnerHTML`) porque solo llega lo que dejó pasar la lista blanca (alternativa 1 del ADR: sanitizar al guardar).
+- **Medición válida en local:** 0 de 118 cargas sobreviven (no depende del entorno).
+
+#### ESC-CAT-08 · Interoperabilidad: `VendedorSuspendido` (ADR-TAC-CAT-08)
+
+Código: `servicios/svc-catalogo/src/adaptadores/entrada/consumidores.ts` (cola `catalogo.vendedor-suspendido`), `src/dominio/casos-uso/eventos-entrantes.ts` (`vendedorSuspendido`: `evento_procesado`, un `UPDATE`, un `ProductoActualizado` por producto e invalidación de la caché) y `servicios/svc-busqueda/src/dominio/casos-uso.ts` (borra del índice lo no visible). Pruebas: `servicios/svc-catalogo/test/unit/dominio.test.ts` («VendedorSuspendido oculta todos sus productos…» y «ESC-CAT-08: tras VendedorSuspendido nada del vendedor queda visible, ni desde la caché») y `test/unit/mensajeria.test.ts` (contrato y DLQ).
+
+Se usa el vendedor `6666…` del paso anterior, no el vendedor demo, para no ocultar la chompa en el resto de la demo. El evento se publica en `qhatu.eventos` con la API de la consola de RabbitMQ, igual que lo publicaría `svc-vendedores` (`POST /v1/vendedores/:id/suspension` con `X-Rol: analista` si el vendedor existe en su base). Crear `ev.mjs` en la raíz con:
+
+```js
+const v = '66666666-6666-4666-8666-666666666666';
+const ahora = new Date().toISOString();
+const evento = { eventId: crypto.randomUUID(), tipo: 'VendedorSuspendido', version: 1, ocurridoEn: ahora,
+  productor: 'svc-vendedores', correlationId: crypto.randomUUID(),
+  datos: { vendedorId: v, motivo: 'demo', suspendidoEn: ahora } };
+const r = await fetch('http://localhost:15672/api/exchanges/%2F/qhatu.eventos/publish', {
+  method: 'POST', headers: { authorization: 'Basic ' + btoa('qhatu:qhatu'), 'content-type': 'application/json' },
+  body: JSON.stringify({ properties: { content_type: 'application/json' }, routing_key: 'VendedorSuspendido.v1',
+    payload: JSON.stringify(evento), payload_encoding: 'string' }) });
+console.log(new Date().toISOString(), await r.text()); // {"routed":true}
+```
+
+```bash
+curl -s "localhost:8080/v1/busqueda?q=manta"                                   # «Manta XSS» visible antes
+node ev.mjs                                                                    # hora de publicación
+curl -s -o /dev/null -w "ficha %{http_code}\n" localhost:8080/v1/productos/<productoId>   # 404 (caché invalidada)
+curl -s -X POST localhost:3000/v1/precios-stock/consultas -H 'content-type: application/json' \
+  -d '{"productoIds":["<productoId>"]}'                                         # "estado":"no_disponible"
+curl -s "localhost:8080/v1/busqueda?q=manta"                                   # 0 resultados en segundos
+```
+
+- **Medición válida en local:** el tiempo desde la publicación hasta que la búsqueda deja de mostrar el producto (segundos; la medida es 5 min o menos). Repetir el mismo evento no cambia nada (idempotencia con `evento_procesado`). Con miles de productos el tiempo depende de la máquina: no se reporta como cumplimiento a escala.
+
+#### ESC-TRE-03 · Seguridad del canal en vivo (ADR-TRE-01, tema individual 2)
+
+Sin cambios de código en esta entrega. Código: `servicios/svc-tiempo-real/src/dominio/avisos.ts` (destinatarios y difusión), `src/adaptadores/salida/canal/canal-local.ts` (cierra con 4401) y `src/adaptadores/entrada/verificadores.ts`. Pruebas: `test/unit/avisos.test.ts` («envía {tipo, datos, ocurridoEn} solo a las conexiones del destinatario (ESC-TRE-03)», «VerificadorCognito usa el sub del JWT válido…») y `test/integracion/api-ws.test.ts` («rechaza la conexión sin usuarioId válido (código 4401)»).
+
+```bash
+npm test -w @qhatu/svc-tiempo-real
+node -e "const w=new WebSocket('ws://localhost:3010/');w.onclose=e=>console.log('cerrado',e.code,e.reason)"   # cerrado 4401 No autorizado
+node -e "const w=new WebSocket('ws://localhost:3010/?usuarioId=99999999-9999-4999-8999-999999999999');w.onmessage=m=>console.log('comprador',m.data)" &
+node infra/local/demo/compra-en-vivo.mjs   # el vendedor recibe SubpedidoCreado; la conexión del comprador solo recibe «Conectado»
+```
+
+- **Medición válida en local:** 100% de conexiones sin identidad rechazadas y 0 avisos a otro usuario. **Limitación:** en local la identidad es `?usuarioId=` (sin Cognito); la validación del JWT (`VerificadorCognito`) solo tiene prueba unitaria. La reconexión (ESC-TRE-02) se muestra como complemento en 7.2.
 
 ## 8. Qué se puede medir en local y qué no
 

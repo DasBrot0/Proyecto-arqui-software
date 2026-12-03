@@ -42,6 +42,8 @@ export class ErrorApi extends Error {
   constructor(
     readonly estado: number,
     mensaje: string,
+    // Segundos de la cabecera Retry-After (p. ej. búsqueda en modo degradado, ESC-CAT-01)
+    readonly reintentarEn?: number,
   ) {
     super(mensaje);
   }
@@ -58,7 +60,8 @@ async function pedir<T>(ruta: string, opciones: RequestInit = {}): Promise<T> {
   });
   if (!res.ok) {
     const cuerpo = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new ErrorApi(res.status, cuerpo.error ?? `Error ${res.status}`);
+    const reintentarEn = Number(res.headers.get('Retry-After')) || undefined;
+    throw new ErrorApi(res.status, cuerpo.error ?? `Error ${res.status}`, reintentarEn);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
@@ -83,6 +86,12 @@ export interface Ficha {
   descripcion: string;
   precio: string;
   estado: 'disponible' | 'agotado' | 'no_disponible';
+}
+
+export interface NodoCategoria {
+  id: string;
+  nombre: string;
+  hijas: NodoCategoria[];
 }
 
 export interface ItemCarrito {
@@ -123,6 +132,10 @@ export const api = {
     pedir<ResultadoBusqueda>(`/v1/busqueda?${new URLSearchParams({ q, orden })}`),
   sugerir: (q: string) =>
     pedir<{ sugerencias: string[] }>(`/v1/sugerencias?${new URLSearchParams({ q })}`),
+  // Navegación por categorías (svc-catalogo, sin OpenSearch): la usa el modo degradado (ESC-CAT-01)
+  categorias: () => pedir<{ categorias: NodoCategoria[] }>('/v1/categorias'),
+  productosDeCategoria: (id: string) =>
+    pedir<{ items: ProductoResumen[] }>(`/v1/categorias/${encodeURIComponent(id)}/productos`),
   ficha: (id: string) => pedir<Ficha>(`/v1/productos/${encodeURIComponent(id)}`),
   // Productos similares de la ficha (ADR-CAT-10)
   similares: (id: string, limite = 6) =>
