@@ -9,7 +9,7 @@
 // cuerpo alterado y un mensaje real reenviado con marca de tiempo de hace 6 min): todas -> 401.
 // Los tiempos son de un entorno local (una máquina, sin red real): no validan el minuto de
 // ESC-LOG-08 en producción; el intervalo del outbox (5 s) domina la demora.
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 
 const LOG = process.env.LOGISTICA_URL ?? 'http://localhost:3004';
 const SECRETOS = {
@@ -101,7 +101,7 @@ if (accion === 'entregar') {
   const casos = [
     ['sin firma', await enviar(falso, { firma: null })],
     ['firma inventada', await enviar(falso, { firma: 'ab'.repeat(32) })],
-    ['secreto equivocado', await enviar(falso, { secreto: 'adivinado' })],
+    ['secreto equivocado', await enviar(falso, { secreto: randomBytes(16).toString('hex') })],
   ];
   // Un mensaje real capturado y reenviado 6 min después (fuera de la ventana de 5 min)
   casos.push([
