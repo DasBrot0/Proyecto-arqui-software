@@ -10,10 +10,14 @@ export async function aplicarMigraciones(
   pool: Pool,
   directorio: string = DIRECTORIO_MIGRACIONES,
 ): Promise<string[]> {
-  await pool.query(`CREATE TABLE IF NOT EXISTS migracion_aplicada (
+  await enTransaccion(pool, async (cliente) => {
+    await cliente.query('SELECT pg_advisory_xact_lock(4242)');
+
+    await cliente.query(`CREATE TABLE IF NOT EXISTS migracion_aplicada (
     nombre TEXT PRIMARY KEY,
     aplicada_en TIMESTAMPTZ NOT NULL DEFAULT now()
   )`);
+  });
   const aplicadas: string[] = [];
   const archivos = readdirSync(directorio)
     .filter((a) => a.endsWith('.sql'))
