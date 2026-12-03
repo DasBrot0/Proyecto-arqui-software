@@ -18,7 +18,7 @@ export interface ResultadoEnvio {
 // Puerto hacia cada proveedor externo (WhatsApp Business Cloud API, Amazon SES, simulados).
 export interface ProveedorMensajeria {
   readonly nombre: string;
-  enviar(mensaje: Mensaje): Promise<{ proveedorMensajeId: string }>;
+  enviar(mensaje: Mensaje, signal?: AbortSignal): Promise<{ proveedorMensajeId: string }>;
 }
 
 export class MensajeInvalidoError extends Error {}
@@ -41,11 +41,17 @@ export function validarMensaje(cuerpo: unknown): Mensaje {
     throw new MensajeInvalidoError('canal debe ser whatsapp o correo');
   }
   for (const campo of ['destinatario', 'plantilla', 'idempotencyKey'] as const) {
-    if (typeof m[campo] !== 'string' || m[campo].length === 0 || m[campo].length > 200) {
+    if (typeof m[campo] !== 'string' || m[campo].trim().length === 0 || m[campo].length > 200) {
       throw new MensajeInvalidoError(`${campo} es obligatorio`);
     }
   }
-  if (m.datos !== undefined && (typeof m.datos !== 'object' || m.datos === null)) {
+  if (
+    m.datos !== undefined &&
+    (typeof m.datos !== 'object' ||
+      m.datos === null ||
+      Array.isArray(m.datos) ||
+      Object.values(m.datos).some((v) => typeof v !== 'string'))
+  ) {
     throw new MensajeInvalidoError('datos debe ser un objeto');
   }
   return { ...(m as Mensaje), datos: m.datos ?? {} };
