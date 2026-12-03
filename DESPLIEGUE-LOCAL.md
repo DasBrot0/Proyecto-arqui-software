@@ -548,7 +548,7 @@ curl -s "localhost:8080/v1/busqueda?q=manta"                                   #
 
 #### ESC-TRE-03 · Seguridad del canal en vivo (ADR-TRE-01, tema individual 2)
 
-Sin cambios de código en esta entrega. Código: `servicios/svc-tiempo-real/src/dominio/avisos.ts` (destinatarios y difusión), `src/adaptadores/salida/canal/canal-local.ts` (cierra con 4401) y `src/adaptadores/entrada/verificadores.ts`. Pruebas: `test/unit/avisos.test.ts` («envía {tipo, datos, ocurridoEn} solo a las conexiones del destinatario (ESC-TRE-03)», «VerificadorCognito usa el sub del JWT válido…») y `test/integracion/api-ws.test.ts` («rechaza la conexión sin usuarioId válido (código 4401)»).
+Sin cambios de código en esta entrega. Código: `servicios/svc-tiempo-real/src/dominio/avisos.ts` (destinatarios y difusión), `src/adaptadores/salida/canal/canal-local.ts` (cierra con 4401) y `src/adaptadores/salida/identidad/verificadores.ts`. Pruebas: `test/unit/avisos.test.ts` («envía {tipo, datos, ocurridoEn} solo a las conexiones del destinatario (ESC-TRE-03)», «VerificadorCognito usa el sub del JWT válido…») y `test/integracion/api-ws.test.ts` («rechaza la conexión sin usuarioId válido (código 4401)»).
 
 ```bash
 npm test -w @qhatu/svc-tiempo-real
