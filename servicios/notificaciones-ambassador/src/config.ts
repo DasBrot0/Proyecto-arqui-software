@@ -1,3 +1,4 @@
+import { CorreoSes } from './proveedores/ses';
 import type { Canal, ProveedorMensajeria } from './dominio/mensaje';
 import type { PoliticaProveedor } from './enviador';
 import { CorreoHttp, ProveedorSimulado, WhatsAppCloudApi } from './proveedores/proveedores';
@@ -44,13 +45,15 @@ export function crearProveedores(env: Entorno = process.env): Record<Canal, Prov
         ? new WhatsAppCloudApi(requerida(env, 'WHATSAPP_API_URL'), requerida(env, 'WHATSAPP_TOKEN'))
         : new ProveedorSimulado('whatsapp-simulado', fallas, latencia),
     correo:
-      env.CORREO_MODO === 'real'
-        ? new CorreoHttp(
-            requerida(env, 'CORREO_API_URL'),
-            requerida(env, 'CORREO_TOKEN'),
-            env.SES_REMITENTE ?? 'notificaciones@qhatu.pe',
-          )
-        : new ProveedorSimulado('correo-simulado', fallas, latencia),
+      env.CORREO_MODO === 'ses'
+        ? new CorreoSes(requerida(env, 'SES_REMITENTE'))
+        : env.CORREO_MODO === 'real'
+          ? new CorreoHttp(
+              requerida(env, 'CORREO_API_URL'),
+              requerida(env, 'CORREO_TOKEN'),
+              env.SES_REMITENTE ?? 'notificaciones@qhatu.pe',
+            )
+          : new ProveedorSimulado('correo-simulado', fallas, latencia),
   };
 }
 
