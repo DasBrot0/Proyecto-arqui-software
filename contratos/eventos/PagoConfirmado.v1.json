@@ -4,15 +4,7 @@
   "title": "PagoConfirmado",
   "description": "Evento PagoConfirmado (versión 1). Productor: svc-pagos.",
   "type": "object",
-  "required": [
-    "eventId",
-    "tipo",
-    "version",
-    "ocurridoEn",
-    "productor",
-    "correlationId",
-    "datos"
-  ],
+  "required": ["eventId", "tipo", "version", "ocurridoEn", "productor", "correlationId", "datos"],
   "additionalProperties": false,
   "properties": {
     "eventId": {
@@ -39,13 +31,7 @@
     },
     "datos": {
       "type": "object",
-      "required": [
-        "pagoId",
-        "pedidoId",
-        "monto",
-        "moneda",
-        "confirmadoEn"
-      ],
+      "required": ["pagoId", "pedidoId", "monto", "moneda", "confirmadoEn"],
       "additionalProperties": false,
       "properties": {
         "pagoId": {
@@ -67,6 +53,34 @@
         "confirmadoEn": {
           "type": "string",
           "format": "date-time"
+        },
+        "items": {
+          "type": "array",
+          "description": "Opcional. Productos y cantidades del pedido pagado, para que Catálogo descuente el stock",
+          "items": {
+            "type": "object",
+            "required": ["productoId", "cantidad"],
+            "additionalProperties": false,
+            "properties": {
+              "productoId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "cantidad": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        },
+        "vendedorIds": {
+          "type": "array",
+          "description": "Opcional. Vendedores de los subpedidos del pedido pagado, para que svc-tiempo-real avise en vivo a cada uno",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          }
         }
       }
     }
