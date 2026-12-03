@@ -26,7 +26,8 @@ export class RegistroEnviosPg implements RegistroEnvios {
          proveedor_mensaje_id = EXCLUDED.proveedor_mensaje_id,
          error = EXCLUDED.error,
          intentos = notificaciones.envio.intentos + 1,
-         actualizado_en = now()`,
+         actualizado_en = now()
+       WHERE notificaciones.envio.estado = 'FALLIDO'`,
       [
         e.eventId,
         e.tipo,
