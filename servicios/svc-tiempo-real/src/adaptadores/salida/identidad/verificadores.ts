@@ -1,6 +1,7 @@
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
 import type { VerificadorIdentidad } from '../../../dominio/puertos';
 
+// ESC-TRE-03 (seguridad, ADR-TRE-01): solo se conectan usuarios con identidad válida.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Subconjunto del verificador de aws-jwt-verify (permite probarlo sin Cognito)

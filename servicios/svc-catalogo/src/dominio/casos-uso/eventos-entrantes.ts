@@ -74,7 +74,8 @@ export class ReaccionesCatalogo {
     return afectados;
   }
 
-  // RF-CAT-12 / ESC-CAT-08: oculta todos los productos del vendedor en una transacción.
+  // RF-CAT-12 / ESC-CAT-08 (interoperabilidad, ADR-TAC-CAT-08: Adaptar la interfaz): oculta todos
+  // los productos del vendedor en una transacción.
   async vendedorSuspendido(evento: EventoDominio<DatosVendedorSuspendido>): Promise<string[]> {
     const afectados = await this.uow.ejecutar(async (tx) => {
       if (!(await tx.eventos.registrar(evento.eventId, evento.tipo))) return [];

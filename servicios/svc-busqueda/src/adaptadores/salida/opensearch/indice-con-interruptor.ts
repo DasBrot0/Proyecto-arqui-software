@@ -10,6 +10,7 @@ import type { IndiceProductos } from '../../../dominio/puertos';
 import { log } from '../../../observabilidad/log';
 import { registro } from '../../../observabilidad/metricas';
 
+// ESC-CAT-01 (disponibilidad), iteración 4 del ADD, DEC-35.
 // Interruptor de circuito (ADR-TAC-CAT-01): timeout de 800 ms por consulta y, si falla el 50% o más
 // de las solicitudes en una ventana de 10 s con al menos 20 solicitudes, pasa a modo degradado y
 // responde 503 hasta que el índice se recupere (prueba una solicitud cada 30 s).

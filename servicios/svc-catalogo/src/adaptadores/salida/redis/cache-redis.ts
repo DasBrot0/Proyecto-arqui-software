@@ -4,6 +4,7 @@ import type { Cache } from '../../../dominio/puertos';
 import { log } from '../../../observabilidad/log';
 import { registro } from '../../../observabilidad/metricas';
 
+// ESC-CAT-03 (rendimiento) y DEC-45 (iteración 6 del ADD); patrón Cache-Aside de 8.3.
 // Adaptador de caché sobre Redis (ElastiCache) para Cache-Aside. Nunca lanza: si Redis no responde
 // en 50 ms o falla, se registra y se devuelve null para que el caso de uso lea de PostgreSQL.
 export const TIMEOUT_REDIS_MS = 50;
