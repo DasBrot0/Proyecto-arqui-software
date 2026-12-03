@@ -295,7 +295,7 @@ La consulta 11 del mismo usuario en un minuto responde `429` (`asi:limite:{usuar
 Escenarios que se presentan, con su prueba automatizada y su demo local. Las pruebas de los escenarios corren sin Docker:
 
 ```bash
-npm test -w @qhatu/svc-pedidos         # incluye test/escenarios/esc-ped-01-*.test.ts y esc-ped-05-*.test.ts
+npm test -w @qhatu/svc-pedidos         # incluye test/escenarios/esc-ped-01, 05 y 10
 npm test -w @qhatu/svc-notificaciones  # incluye el bloque «ESC-PED-02: reintentos con espera creciente»
 ```
 
@@ -368,6 +368,17 @@ docker compose exec postgres psql -U qhatu -d pedidos -c "select h.creado_en - p
 
 Qué observar: una sola transición a `pagado` y un `SubpedidoCreado` por subpedido pese a los duplicados; `docker compose logs svc-pedidos` no muestra errores. Medición: el tiempo del checkout a `pagado` (incluye la pasarela simulada; alrededor de 1 s en local) es indicativo: los «5 s desde el evento» se miden sin latencia de red real.
 
-### 10.5 Qué no se demuestra en local (módulo 1)
+### 10.5 ESC-PED-10 (Mantenibilidad): nuevo estado «listo para recojo»
 
-No se presentan ESC-PED-03 (p95 con 5,000 usuarios: rendimiento en la nube), ESC-PED-04 (cola de campañas: no implementada), ESC-PED-06, 08, 09, 10 y 11. Se declaran en la sección «Lo que se presenta» de la documentación.
+Código: tabla `transicion_estado` (`servicios/svc-pedidos/migraciones/001_pedidos.sql` y `002_disputas.sql`), cargada al iniciar por `src/index.ts` en `MaquinaEstados` (`src/dominio/estados.ts`). Prueba: `test/escenarios/esc-ped-10-transiciones.test.ts`, que lee las migraciones y genera un caso por cada par de estados; el ejemplo `test/escenarios/fixtures/004_listo_para_recojo.sql` agrega el estado nuevo solo con filas.
+
+```bash
+npx vitest run --root servicios/svc-pedidos test/escenarios/esc-ped-10 --reporter=verbose
+docker compose exec postgres psql -U qhatu -d pedidos -c "select * from transicion_estado order by entidad, estado_origen"
+```
+
+Qué observar: unas 60 transiciones generadas desde la tabla (todas aprobadas) y el caso «agregar listo para recojo» con más casos generados que también pasan. Medición: 100% de las pruebas de regresión del flujo aprobadas (válida en local, no depende del entorno). Los «3 días-persona» no se miden. Límite honesto: para usar el estado en producción también hay que agregarlo al tipo `EstadoPedido`, a la copia en memoria `TRANSICIONES_POR_DEFECTO` (la prueba falla si no coincide con la tabla) y, si lo dispara un evento nuevo, a su consumidor.
+
+### 10.6 Qué no se demuestra en local (módulo 1)
+
+No se presentan ESC-PED-03 (p95 con 5,000 usuarios: rendimiento en la nube), ESC-PED-04 (cola de campañas: no implementada), ESC-PED-06, 08, 09 y 11. Se declaran en la sección «Lo que se presenta» de la documentación.
