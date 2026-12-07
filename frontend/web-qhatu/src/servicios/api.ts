@@ -89,6 +89,7 @@ export interface Ficha {
   descripcion: string;
   precio: string;
   estado: 'disponible' | 'agotado' | 'no_disponible';
+  unidadesVendidas: number;
 }
 
 export interface NodoCategoria {
@@ -183,6 +184,7 @@ export const api = {
   perfilVendedor,
   resenasVendedor: (id: string) =>
     pedir<{ items: Resena[] }>(`/v1/vendedores/${encodeURIComponent(id)}/resenas`),
+  estadoAsistente: () => pedir<{ habilitado: boolean }>('/v1/asistente/estado'),
   consultarAsistente: (mensaje: string) =>
     pedir<RespuestaAsistente>('/v1/asistente/consultas', {
       method: 'POST',

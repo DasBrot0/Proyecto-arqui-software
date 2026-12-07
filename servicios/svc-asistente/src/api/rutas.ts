@@ -32,6 +32,13 @@ const hashUsuario = (id: string | undefined) =>
 export function rutasAsistente(agente: AgenteCompra): Router {
   const router = Router();
 
+  // Estado del asistente para la web: con ASISTENTE_HABILITADO=false el panel no se muestra
+  // (ESC-ASI-05). Sin usuario: no toca Redis, el límite ni el modelo.
+  router.get('/estado', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ habilitado: agente.estaHabilitado() });
+  });
+
   // El API Gateway valida el JWT de Cognito y reenvía el usuario en X-Usuario-Id
   router.post('/consultas', async (req, res) => {
     const consultaId = randomUUID(); // viaja como correlationId a MCP y a las APIs internas

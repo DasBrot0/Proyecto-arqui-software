@@ -3,16 +3,20 @@ import { formatearPrecio, Mensaje, VisualProducto } from '../componentes/compone
 import { useConsulta } from '../hooks/useConsulta';
 import { api, ErrorApi, type RespuestaAsistente } from '../servicios/api';
 
-// Panel «Asistente de compra» (8.4, ADR-ASI-01). Si el asistente responde 503 (apagado o sin
-// modelo) el panel desaparece y la búsqueda normal sigue igual (ESC-ASI-05).
+// Panel «Asistente de compra» (8.4, ADR-ASI-01). Al cargar se consulta GET /v1/asistente/estado:
+// con ASISTENTE_HABILITADO=false (o si el servicio no responde) el panel no aparece. Si una
+// consulta responde 503 (apagado o sin modelo) también desaparece. La búsqueda sigue igual
+// (ESC-ASI-05).
 export function PanelAsistente({ alAbrir }: { alAbrir: (id: string) => void }) {
+  const estado = useConsulta(() => api.estadoAsistente(), []);
   const [mensaje, setMensaje] = useState('');
   const [respuesta, setRespuesta] = useState<RespuestaAsistente | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
   const [oculto, setOculto] = useState(false);
 
-  if (oculto) return null;
+  // Mientras se consulta el estado tampoco se muestra, para que no aparezca y desaparezca
+  if (oculto || !estado.datos?.habilitado) return null;
 
   const consultar = async (e: FormEvent) => {
     e.preventDefault();
