@@ -164,7 +164,10 @@ export function VendidoPor({
       ) : falla instanceof ErrorApi && falla.estado === 404 ? (
         <span>Vendedor sin perfil público</span>
       ) : (
-        <Mensaje error={falla && 'No se pudo cargar el vendedor'} cargando={!falla} />
+        <Mensaje
+          error={falla && 'Información del vendedor no disponible por ahora'}
+          cargando={!falla}
+        />
       )}
     </div>
   );

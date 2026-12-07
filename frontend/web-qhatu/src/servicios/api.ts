@@ -47,21 +47,63 @@ export class ErrorApi extends Error {
   ) {
     super(mensaje);
   }
+
+  // 502/503/504: el servicio no respondió (caído, sin levantar o en modo degradado)
+  get noDisponible(): boolean {
+    return this.estado === 502 || this.estado === 503 || this.estado === 504;
+  }
+}
+
+// Qué parte de Qhatu atiende cada ruta, para el mensaje cuando su servicio no responde. Va de la
+// más específica a la más general (/v1/vendedor/ antes que /v1/vendedores).
+const SERVICIOS: [prefijo: string, mensaje: string][] = [
+  ['/v1/busqueda', 'La búsqueda no está disponible en este momento'],
+  ['/v1/sugerencias', 'La búsqueda no está disponible en este momento'],
+  ['/v1/productos', 'El catálogo no está disponible en este momento'],
+  ['/v1/categorias', 'Las categorías no están disponibles en este momento'],
+  ['/v1/carrito', 'El carrito no está disponible en este momento'],
+  ['/v1/pedidos', 'Los pedidos no están disponibles en este momento'],
+  ['/v1/vendedor/subpedidos', 'Tus subpedidos no están disponibles en este momento'],
+  ['/v1/vendedores', 'La información del vendedor no está disponible en este momento'],
+  ['/v1/asistente', 'El asistente no está disponible en este momento'],
+];
+
+function mensajeNoDisponible(ruta: string): string {
+  const fila = SERVICIOS.find(([prefijo]) => ruta.startsWith(prefijo));
+  return `${fila?.[1] ?? 'Este servicio no está disponible en este momento'}. Vuelve a intentarlo en unos minutos.`;
 }
 
 async function pedir<T>(ruta: string, opciones: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${BASE}${ruta}`, {
-    ...opciones,
-    headers: {
-      'content-type': 'application/json',
-      'X-Usuario-Id': usuarioActual(),
-      ...opciones.headers,
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${ruta}`, {
+      ...opciones,
+      headers: {
+        'content-type': 'application/json',
+        'X-Usuario-Id': usuarioActual(),
+        ...opciones.headers,
+      },
+    });
+  } catch {
+    // Sin respuesta (gateway caído o sin red): se trata como servicio no disponible
+    throw new ErrorApi(
+      503,
+      'No se pudo conectar con Qhatu. Revisa tu conexión y vuelve a intentarlo.',
+    );
+  }
   if (!res.ok) {
+    // Si el servicio no está levantado, el gateway responde con HTML (sin campo error)
     const cuerpo = (await res.json().catch(() => ({}))) as { error?: string };
     const reintentarEn = Number(res.headers.get('Retry-After')) || undefined;
-    throw new ErrorApi(res.status, cuerpo.error ?? `Error ${res.status}`, reintentarEn);
+    const noDisponible = res.status === 502 || res.status === 503 || res.status === 504;
+    const mensaje =
+      cuerpo.error ??
+      (noDisponible
+        ? mensajeNoDisponible(ruta)
+        : res.status >= 500
+          ? 'Ocurrió un error inesperado. Vuelve a intentarlo en unos minutos.'
+          : `No se pudo completar la solicitud (${res.status})`);
+    throw new ErrorApi(res.status, mensaje, reintentarEn);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }

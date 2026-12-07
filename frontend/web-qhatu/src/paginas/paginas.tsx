@@ -39,7 +39,9 @@ export function PaginaBusqueda({
     () => api.buscar(texto, 'relevancia', categoria?.id, pagina),
     [texto, categoria?.id, pagina],
   );
-  const degradada = falla instanceof ErrorApi && falla.estado === 503;
+  // 503 del interruptor (ESC-CAT-01) o 502/504 si svc-busqueda no responde: en ambos casos se
+  // navega por categorías, que sirve svc-catalogo
+  const degradada = falla instanceof ErrorApi && falla.noDisponible;
   return (
     <section>
       <div className="cabecera-resultados">

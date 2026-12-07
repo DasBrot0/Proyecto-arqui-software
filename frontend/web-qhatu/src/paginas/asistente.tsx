@@ -26,7 +26,8 @@ export function PanelAsistente({ alAbrir }: { alAbrir: (id: string) => void }) {
     try {
       setRespuesta(await api.consultarAsistente(mensaje.trim()));
     } catch (err) {
-      if (err instanceof ErrorApi && err.estado === 503) {
+      // 503 (apagado o sin modelo) o 502 (servicio caído): el panel se oculta
+      if (err instanceof ErrorApi && (err.estado === 502 || err.estado === 503)) {
         setOculto(true);
         return;
       }
