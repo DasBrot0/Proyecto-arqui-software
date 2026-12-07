@@ -9,7 +9,13 @@ import {
 } from '../componentes/componentes';
 import { NavegacionDegradada } from '../componentes/navegacion-categorias';
 import { useConsulta } from '../hooks/useConsulta';
-import { api, ErrorApi, type ItemCarrito, type NodoCategoria } from '../servicios/api';
+import {
+  api,
+  ErrorApi,
+  type ItemCarrito,
+  type NodoCategoria,
+  type ProductoResumen,
+} from '../servicios/api';
 
 // Búsqueda (RF-CAT-04): si la búsqueda está en modo degradado (503, ESC-CAT-01), se muestra la
 // navegación por categorías de svc-catalogo, que no depende de OpenSearch. El texto y la categoría
@@ -30,6 +36,26 @@ export function PaginaBusqueda({
     [texto, categoria?.id],
   );
   const degradada = falla instanceof ErrorApi && falla.estado === 503;
+  // Páginas siguientes (svc-busqueda devuelve 24 por página). App remonta esta página al cambiar
+  // de búsqueda o de categoría, así que no hace falta reiniciarlas aquí.
+  const [mas, setMas] = useState<ProductoResumen[]>([]);
+  const [pagina, setPagina] = useState(1);
+  const [cargandoMas, setCargandoMas] = useState(false);
+  const [errorMas, setErrorMas] = useState<string | null>(null);
+  const items = datos ? [...datos.items, ...mas] : [];
+  const verMas = async () => {
+    setCargandoMas(true);
+    setErrorMas(null);
+    try {
+      const r = await api.buscar(texto, 'relevancia', categoria?.id, pagina + 1);
+      setMas((m) => [...m, ...r.items]);
+      setPagina((p) => p + 1);
+    } catch (e) {
+      setErrorMas((e as Error).message);
+    } finally {
+      setCargandoMas(false);
+    }
+  };
   return (
     <section>
       <div className="cabecera-resultados">
@@ -60,7 +86,7 @@ export function PaginaBusqueda({
         </p>
       )}
       <div className="grilla">
-        {datos?.items.map((p) => (
+        {items.map((p) => (
           <TarjetaProducto
             key={p.productoId}
             producto={p}
@@ -69,6 +95,16 @@ export function PaginaBusqueda({
           />
         ))}
       </div>
+      {datos && items.length < datos.total && (
+        <div className="ver-mas">
+          <Mensaje error={errorMas} />
+          <button onClick={verMas} disabled={cargandoMas}>
+            {cargandoMas
+              ? 'Cargando…'
+              : `Ver más productos (${datos.total - items.length} restantes)`}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

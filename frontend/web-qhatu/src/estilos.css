@@ -931,3 +931,12 @@ input:focus-visible {
     transform: none;
   }
 }
+
+/* «Ver más productos»: siguientes páginas de 24 resultados de svc-busqueda */
+.ver-mas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 24px 0 8px;
+}

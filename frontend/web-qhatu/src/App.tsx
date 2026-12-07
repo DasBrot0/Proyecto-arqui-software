@@ -83,7 +83,7 @@ export default function App() {
             {/* Si el asistente responde 503 (apagado en el Cyber Wow) el panel se oculta solo */}
             <PanelAsistente alAbrir={abrir} />
             <PaginaBusqueda
-              key={consultas}
+              key={`${consultas}-${categoria?.id ?? 'todo'}`}
               texto={texto}
               categoria={categoria}
               alAbrir={abrir}

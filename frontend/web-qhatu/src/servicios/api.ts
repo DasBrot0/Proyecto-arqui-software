@@ -165,9 +165,15 @@ export interface MensajeTiempoReal {
 
 export const api = {
   // `categoria` filtra por categoriaId exacto (contratos/apis/busqueda.v1.yaml)
-  buscar: (q: string, orden = 'relevancia', categoria?: string) =>
+  // Páginas de 24 resultados; `pagina` empieza en 1
+  buscar: (q: string, orden = 'relevancia', categoria?: string, pagina = 1) =>
     pedir<ResultadoBusqueda>(
-      `/v1/busqueda?${new URLSearchParams({ q, orden, ...(categoria && { categoria }) })}`,
+      `/v1/busqueda?${new URLSearchParams({
+        q,
+        orden,
+        ...(categoria && { categoria }),
+        ...(pagina > 1 && { pagina: String(pagina) }),
+      })}`,
     ),
   sugerir: (q: string) =>
     pedir<{ sugerencias: string[] }>(`/v1/sugerencias?${new URLSearchParams({ q })}`),
