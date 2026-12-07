@@ -57,6 +57,16 @@ describe('POST /v1/asistente/consultas', () => {
     expect(r.status).toBe(503);
   });
 
+  it('GET /v1/asistente/estado refleja ASISTENTE_HABILITADO sin usuario ni caché', async () => {
+    const encendido = await request(app()).get('/v1/asistente/estado');
+    expect(encendido.status).toBe(200);
+    expect(encendido.body).toEqual({ habilitado: true });
+    expect(encendido.headers['cache-control']).toBe('no-store');
+    const apagado = await request(app({ habilitado: () => false })).get('/v1/asistente/estado');
+    expect(apagado.status).toBe(200);
+    expect(apagado.body).toEqual({ habilitado: false });
+  });
+
   it('429 en la consulta 11 del minuto, con Retry-After', async () => {
     const a = app();
     for (let i = 0; i < 10; i++) expect((await consultar(a, 'chompa')).status).toBe(200);

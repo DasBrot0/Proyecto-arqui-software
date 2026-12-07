@@ -119,6 +119,12 @@ export class AgenteCompra {
     this.tiempoLimiteMs = d.tiempoLimiteMs ?? TIEMPO_LIMITE_MS;
   }
 
+  // Estado del interruptor (ASISTENTE_HABILITADO): la web lo consulta al cargar para ocultar el
+  // panel sin esperar a que el comprador pregunte (ESC-ASI-05)
+  estaHabilitado(): boolean {
+    return this.d.habilitado();
+  }
+
   async consultar(c: Consulta): Promise<ResultadoConsulta> {
     // 1. Interruptor de la funcionalidad: 503 en menos de 1 s, sin tocar Redis ni el modelo
     if (!this.d.habilitado()) throw new AsistenteDeshabilitadoError('El asistente está apagado');

@@ -10,6 +10,27 @@ info:
 servers:
   - url: http://localhost:3008
 paths:
+  /v1/asistente/estado:
+    get:
+      summary: Indica si el asistente está encendido (ASISTENTE_HABILITADO)
+      description: >
+        La Web Qhatu lo consulta al cargar la página: con habilitado=false (o si el servicio no
+        responde) no muestra el panel del asistente (ESC-ASI-05). No requiere usuario ni consume
+        el límite de consultas.
+      operationId: estadoAsistente
+      responses:
+        '200':
+          description: Estado del interruptor de la funcionalidad
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [habilitado]
+                properties:
+                  habilitado: { type: boolean }
   /v1/asistente/consultas:
     post:
       summary: Consulta en lenguaje natural al asistente de compra

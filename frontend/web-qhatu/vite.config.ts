@@ -19,6 +19,15 @@ export default defineConfig({
         headers: { 'X-Rol': 'vendedor' },
       },
       '/v1/asistente': 'http://localhost:3008',
+      // Perfil público del vendedor y reseñas, solo lectura como en nginx (web-qhatu.conf):
+      // otro método o la lista de observados del analista responden 404
+      '/v1/vendedores': {
+        target: 'http://localhost:3006',
+        bypass: (req) =>
+          req.method !== 'GET' || /^\/v1\/vendedores\/observados/i.test(req.url ?? '')
+            ? false
+            : undefined,
+      },
       // El canal en vivo no pasa por aquí: la web abre ws://localhost:3010 (svc-tiempo-real)
     },
   },

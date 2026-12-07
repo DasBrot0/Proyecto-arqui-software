@@ -1,18 +1,22 @@
 import { useState, type FormEvent } from 'react';
-import { formatearPrecio, Mensaje } from '../componentes/componentes';
+import { formatearPrecio, Mensaje, VisualProducto } from '../componentes/componentes';
 import { useConsulta } from '../hooks/useConsulta';
 import { api, ErrorApi, type RespuestaAsistente } from '../servicios/api';
 
-// Panel «Asistente de compra» (8.4, ADR-ASI-01). Si el asistente responde 503 (apagado o sin
-// modelo) el panel desaparece y la búsqueda normal sigue igual (ESC-ASI-05).
+// Panel «Asistente de compra» (8.4, ADR-ASI-01). Al cargar se consulta GET /v1/asistente/estado:
+// con ASISTENTE_HABILITADO=false (o si el servicio no responde) el panel no aparece. Si una
+// consulta responde 503 (apagado o sin modelo) también desaparece. La búsqueda sigue igual
+// (ESC-ASI-05).
 export function PanelAsistente({ alAbrir }: { alAbrir: (id: string) => void }) {
+  const estado = useConsulta(() => api.estadoAsistente(), []);
   const [mensaje, setMensaje] = useState('');
   const [respuesta, setRespuesta] = useState<RespuestaAsistente | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
   const [oculto, setOculto] = useState(false);
 
-  if (oculto) return null;
+  // Mientras se consulta el estado tampoco se muestra, para que no aparezca y desaparezca
+  if (oculto || !estado.datos?.habilitado) return null;
 
   const consultar = async (e: FormEvent) => {
     e.preventDefault();
@@ -39,8 +43,16 @@ export function PanelAsistente({ alAbrir }: { alAbrir: (id: string) => void }) {
   };
 
   return (
-    <section className="asistente">
-      <h2>Asistente de compra</h2>
+    <section className="asistente" aria-labelledby="titulo-asistente">
+      <div className="asistente-encabezado">
+        <span className="asistente-icono" aria-hidden>
+          ✨
+        </span>
+        <div>
+          <h2 id="titulo-asistente">Asistente de compra</h2>
+          <p>Cuéntale qué buscas y te recomienda productos.</p>
+        </div>
+      </div>
       <form className="caja-busqueda" onSubmit={consultar}>
         <input
           aria-label="Pregunta al asistente"
@@ -49,20 +61,20 @@ export function PanelAsistente({ alAbrir }: { alAbrir: (id: string) => void }) {
           value={mensaje}
           onChange={(e) => setMensaje(e.target.value)}
         />
-        <button type="submit" disabled={cargando}>
+        <button type="submit" className="boton-primario" disabled={cargando}>
           Preguntar
         </button>
       </form>
       <Mensaje error={error} cargando={cargando} />
       {respuesta && (
-        <>
+        <div className="asistente-respuesta">
           <p>{respuesta.respuesta}</p>
-          <div className="grilla">
+          <div className="recomendaciones">
             {respuesta.productos.map((p) => (
               <TarjetaRecomendada key={p.productoId} {...p} alAbrir={alAbrir} />
             ))}
           </div>
-        </>
+        </div>
       )}
     </section>
   );
@@ -81,10 +93,13 @@ function TarjetaRecomendada({
   const { datos } = useConsulta(() => api.ficha(productoId), [productoId]);
   if (!datos) return null;
   return (
-    <button className="tarjeta" onClick={() => alAbrir(productoId)}>
-      <strong>{datos.titulo}</strong>
-      <span>{formatearPrecio(datos.precio)}</span>
-      <small>{motivo}</small>
+    <button className="tarjeta-recomendada" onClick={() => alAbrir(productoId)}>
+      <VisualProducto titulo={datos.titulo} categoriaId={datos.categoriaId} />
+      <span>
+        <strong>{datos.titulo}</strong>
+        <span className="precio">{formatearPrecio(datos.precio)}</span>
+        <small>{motivo}</small>
+      </span>
     </button>
   );
 }
