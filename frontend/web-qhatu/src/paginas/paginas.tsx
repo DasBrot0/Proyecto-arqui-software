@@ -109,6 +109,14 @@ export function PaginaFicha({
             <p className="precio precio-grande">{formatearPrecio(datos.precio)}</p>
             <p className={`disponibilidad ${datos.estado}`}>
               {datos.estado === 'disponible' ? 'En stock' : TEXTO_ESTADO[datos.estado]}
+              {/* Cambia tras una compra sin esperar el TTL de 60 s: la invalidación de Cache-Aside
+                se ve en la página (ESC-CAT-03) */}
+              {datos.unidadesVendidas > 0 && (
+                <span className="vendidos">
+                  {' '}
+                  · {datos.unidadesVendidas} {datos.unidadesVendidas === 1 ? 'vendido' : 'vendidos'}
+                </span>
+              )}
             </p>
             <button
               className="boton-primario boton-grande"

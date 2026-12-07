@@ -16,6 +16,8 @@ export function useConsulta<T>(cargar: () => Promise<T>, dependencias: unknown[]
     ejecutar()
       .then(setDatos)
       .catch((e: Error) => {
+        // Sin datos viejos: p. ej. la grilla anterior no debe quedar bajo el aviso de modo degradado
+        setDatos(null);
         setError(e.message);
         setFalla(e);
       })

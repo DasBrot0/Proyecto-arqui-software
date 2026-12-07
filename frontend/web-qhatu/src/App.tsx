@@ -23,6 +23,9 @@ export default function App() {
   const [categoria, setCategoria] = useState<NodoCategoria | null>(null);
   // Cambia al volver al inicio para vaciar la caja de búsqueda
   const [reinicios, setReinicios] = useState(0);
+  // Cambia en cada búsqueda o clic en el logo: vuelve a consultar aunque el texto sea el mismo
+  // (p. ej. clic en «Qhatu» con OpenSearch caído muestra el modo degradado, ESC-CAT-01)
+  const [consultas, setConsultas] = useState(0);
 
   const abrir = (productoId: string) => setVista({ pagina: 'ficha', productoId });
   const verVendedor = (vendedorId: string) =>
@@ -31,6 +34,7 @@ export default function App() {
     setTexto('');
     setCategoria(null);
     setReinicios((n) => n + 1);
+    setConsultas((n) => n + 1);
     setVista({ pagina: 'busqueda' });
   };
   const actual = (pagina: Vista['pagina']) => (vista.pagina === pagina ? 'page' : undefined);
@@ -46,6 +50,7 @@ export default function App() {
             key={reinicios}
             alBuscar={(t) => {
               setTexto(t);
+              setConsultas((n) => n + 1);
               setVista({ pagina: 'busqueda' });
             }}
           />
@@ -78,6 +83,7 @@ export default function App() {
             {/* Si el asistente responde 503 (apagado en el Cyber Wow) el panel se oculta solo */}
             <PanelAsistente alAbrir={abrir} />
             <PaginaBusqueda
+              key={consultas}
               texto={texto}
               categoria={categoria}
               alAbrir={abrir}

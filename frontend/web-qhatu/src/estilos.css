@@ -630,6 +630,11 @@ input:focus-visible {
   color: var(--peligro);
 }
 
+.disponibilidad .vendidos {
+  color: var(--texto-suave);
+  font-weight: 400;
+}
+
 .ficha-info .boton-grande {
   width: 100%;
   max-width: 360px;
