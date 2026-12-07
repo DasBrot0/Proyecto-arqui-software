@@ -4,6 +4,7 @@ import {
   Mensaje,
   TarjetaProducto,
   TEXTO_ESTADO,
+  VendidoPor,
   VisualProducto,
 } from '../componentes/componentes';
 import { NavegacionDegradada } from '../componentes/navegacion-categorias';
@@ -17,10 +18,12 @@ export function PaginaBusqueda({
   texto,
   categoria,
   alAbrir,
+  alVerVendedor,
 }: {
   texto: string;
   categoria: NodoCategoria | null;
   alAbrir: (id: string) => void;
+  alVerVendedor: (vendedorId: string) => void;
 }) {
   const { datos, error, falla, cargando, recargar } = useConsulta(
     () => api.buscar(texto, 'relevancia', categoria?.id),
@@ -58,7 +61,12 @@ export function PaginaBusqueda({
       )}
       <div className="grilla">
         {datos?.items.map((p) => (
-          <TarjetaProducto key={p.productoId} producto={p} alAbrir={alAbrir} />
+          <TarjetaProducto
+            key={p.productoId}
+            producto={p}
+            alAbrir={alAbrir}
+            alVerVendedor={alVerVendedor}
+          />
         ))}
       </div>
     </section>
@@ -70,10 +78,12 @@ export function PaginaFicha({
   productoId,
   alVolver,
   alAbrir,
+  alVerVendedor,
 }: {
   productoId: string;
   alVolver: () => void;
   alAbrir?: (id: string) => void;
+  alVerVendedor?: (vendedorId: string) => void;
 }) {
   const { datos, error, cargando } = useConsulta(() => api.ficha(productoId), [productoId]);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -112,6 +122,9 @@ export function PaginaFicha({
                 {aviso}
               </p>
             )}
+            {alVerVendedor && (
+              <VendidoPor vendedorId={datos.vendedorId} alVerVendedor={alVerVendedor} completo />
+            )}
             <h2 className="subtitulo">Descripción</h2>
             {/* La descripción ya llega sanitizada por svc-catalogo con lista blanca (ADR-TAC-CAT-06,
               alternativa elegida: sanitizar al guardar). La suite de 118 cargas XSS de
@@ -121,7 +134,13 @@ export function PaginaFicha({
           </div>
         </article>
       )}
-      {alAbrir && <ProductosSimilares productoId={productoId} alAbrir={alAbrir} />}
+      {alAbrir && (
+        <ProductosSimilares
+          productoId={productoId}
+          alAbrir={alAbrir}
+          alVerVendedor={alVerVendedor}
+        />
+      )}
     </section>
   );
 }
@@ -130,9 +149,11 @@ export function PaginaFicha({
 function ProductosSimilares({
   productoId,
   alAbrir,
+  alVerVendedor,
 }: {
   productoId: string;
   alAbrir: (id: string) => void;
+  alVerVendedor?: (vendedorId: string) => void;
 }) {
   const { datos } = useConsulta(() => api.similares(productoId), [productoId]);
   if (!datos?.items.length) return null;
@@ -141,7 +162,12 @@ function ProductosSimilares({
       <h2>Productos similares</h2>
       <div className="grilla">
         {datos.items.map((p) => (
-          <TarjetaProducto key={p.productoId} producto={p} alAbrir={alAbrir} />
+          <TarjetaProducto
+            key={p.productoId}
+            producto={p}
+            alAbrir={alAbrir}
+            alVerVendedor={alVerVendedor}
+          />
         ))}
       </div>
     </aside>
@@ -197,7 +223,7 @@ export function PaginaCarrito() {
           <div>
             {datos.grupos.map((g) => (
               <div key={g.vendedorId} className="grupo">
-                <h2>Vendedor {g.vendedorId.slice(0, 8)}</h2>
+                <TituloGrupo vendedorId={g.vendedorId} />
                 <ul className="lineas-carrito">
                   {g.items.map((i) => (
                     <LineaCarrito
@@ -245,6 +271,12 @@ export function PaginaCarrito() {
       )}
     </section>
   );
+}
+
+// Grupo del carrito: nombre de la tienda si tiene perfil público; si no, el id abreviado
+function TituloGrupo({ vendedorId }: { vendedorId: string }) {
+  const { datos } = useConsulta(() => api.perfilVendedor(vendedorId), [vendedorId]);
+  return <h2>{datos?.nombre ?? `Vendedor ${vendedorId.slice(0, 8)}`}</h2>;
 }
 
 // Línea del carrito: el título se lee de la ficha vigente (svc-pedidos solo devuelve el id)

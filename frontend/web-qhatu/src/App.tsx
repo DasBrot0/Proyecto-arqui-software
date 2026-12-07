@@ -4,6 +4,7 @@ import { BarraCategorias } from './componentes/navegacion-categorias';
 import { PanelAsistente } from './paginas/asistente';
 import { PaginaBusqueda, PaginaCarrito, PaginaFicha } from './paginas/paginas';
 import { PaginaSubpedidosNuevos } from './paginas/subpedidos';
+import { PaginaVendedor } from './paginas/vendedor';
 import type { NodoCategoria } from './servicios/api';
 import './estilos.css';
 
@@ -11,7 +12,9 @@ type Vista =
   | { pagina: 'busqueda' }
   | { pagina: 'ficha'; productoId: string }
   | { pagina: 'carrito' }
-  | { pagina: 'subpedidos' };
+  | { pagina: 'subpedidos' }
+  // `volverA`: la vista desde la que se abrió el perfil (ficha o resultados)
+  | { pagina: 'vendedor'; vendedorId: string; volverA: Vista };
 
 // Capas: paginas → componentes → servicios (clientes HTTP).
 export default function App() {
@@ -22,6 +25,8 @@ export default function App() {
   const [reinicios, setReinicios] = useState(0);
 
   const abrir = (productoId: string) => setVista({ pagina: 'ficha', productoId });
+  const verVendedor = (vendedorId: string) =>
+    setVista((v) => ({ pagina: 'vendedor', vendedorId, volverA: v }));
   const inicio = () => {
     setTexto('');
     setCategoria(null);
@@ -72,7 +77,12 @@ export default function App() {
           <>
             {/* Si el asistente responde 503 (apagado en el Cyber Wow) el panel se oculta solo */}
             <PanelAsistente alAbrir={abrir} />
-            <PaginaBusqueda texto={texto} categoria={categoria} alAbrir={abrir} />
+            <PaginaBusqueda
+              texto={texto}
+              categoria={categoria}
+              alAbrir={abrir}
+              alVerVendedor={verVendedor}
+            />
           </>
         )}
         {vista.pagina === 'ficha' && (
@@ -80,7 +90,11 @@ export default function App() {
             productoId={vista.productoId}
             alVolver={() => setVista({ pagina: 'busqueda' })}
             alAbrir={abrir}
+            alVerVendedor={verVendedor}
           />
+        )}
+        {vista.pagina === 'vendedor' && (
+          <PaginaVendedor vendedorId={vista.vendedorId} alVolver={() => setVista(vista.volverA)} />
         )}
         {vista.pagina === 'subpedidos' && <PaginaSubpedidosNuevos />}
         {vista.pagina === 'carrito' && <PaginaCarrito />}

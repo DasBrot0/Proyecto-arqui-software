@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type FormEvent } from 'react';
-import type { ProductoResumen } from '../servicios/api';
+import { useConsulta } from '../hooks/useConsulta';
+import { api, ErrorApi, type ProductoResumen } from '../servicios/api';
 
 export function formatearPrecio(precio: number | string): string {
   return `S/ ${Number(precio).toFixed(2)}`;
@@ -75,9 +76,11 @@ export function VisualProducto({
 export function TarjetaProducto({
   producto,
   alAbrir,
+  alVerVendedor,
 }: {
   producto: ProductoResumen;
   alAbrir: (id: string) => void;
+  alVerVendedor?: (vendedorId: string) => void;
 }) {
   return (
     <article className="tarjeta">
@@ -89,6 +92,74 @@ export function TarjetaProducto({
           <span className="insignia">{TEXTO_ESTADO[producto.estado] ?? producto.estado}</span>
         )}
       </button>
+      {alVerVendedor && producto.vendedorId && (
+        <VendidoPor vendedorId={producto.vendedorId} alVerVendedor={alVerVendedor} />
+      )}
     </article>
+  );
+}
+
+export function Estrellas({ valor }: { valor: number }) {
+  const llenas = Math.round(valor);
+  return (
+    <span className="estrellas" role="img" aria-label={`${valor} de 5 estrellas`}>
+      {'★'.repeat(llenas)}
+      {'☆'.repeat(5 - llenas)}
+    </span>
+  );
+}
+
+export function Reputacion({ promedio, cantidad }: { promedio: number; cantidad: number }) {
+  if (!cantidad) return <span className="reputacion">Sin reseñas todavía</span>;
+  return (
+    <span className="reputacion">
+      <Estrellas valor={promedio} /> {promedio.toFixed(1)} · {cantidad}{' '}
+      {cantidad === 1 ? 'reseña' : 'reseñas'}
+    </span>
+  );
+}
+
+export function InsigniaVerificado() {
+  return <span className="verificado">✓ Verificado</span>;
+}
+
+// «Vendido por …» con el perfil público de svc-vendedores. En la tarjeta solo aparece si el perfil
+// existe; en la ficha (completo) un 404 se muestra como «Vendedor sin perfil público».
+export function VendidoPor({
+  vendedorId,
+  alVerVendedor,
+  completo = false,
+}: {
+  vendedorId: string;
+  alVerVendedor: (vendedorId: string) => void;
+  completo?: boolean;
+}) {
+  const { datos, falla } = useConsulta(() => api.perfilVendedor(vendedorId), [vendedorId]);
+  if (!completo) {
+    return datos ? (
+      <button className="enlace tarjeta-vendedor" onClick={() => alVerVendedor(vendedorId)}>
+        Vendido por {datos.nombre}
+      </button>
+    ) : null;
+  }
+  return (
+    <div className="vendido-por">
+      <span className="etiqueta">Vendido por</span>
+      {datos ? (
+        <>
+          <span className="nombre-vendedor">
+            <button className="enlace" onClick={() => alVerVendedor(vendedorId)}>
+              {datos.nombre}
+            </button>
+            {datos.estado === 'VERIFICADO' && <InsigniaVerificado />}
+          </span>
+          <Reputacion {...datos.reputacion} />
+        </>
+      ) : falla instanceof ErrorApi && falla.estado === 404 ? (
+        <span>Vendedor sin perfil público</span>
+      ) : (
+        <Mensaje error={falla && 'No se pudo cargar el vendedor'} cargando={!falla} />
+      )}
+    </div>
   );
 }

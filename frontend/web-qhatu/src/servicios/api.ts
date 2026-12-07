@@ -123,6 +123,38 @@ export interface Subpedido {
   items: { productoId: string; cantidad: number }[];
 }
 
+// Perfil público del vendedor (svc-vendedores: vistaPublica + reputación, sin el documento)
+export interface PerfilVendedor {
+  id: string;
+  nombre: string;
+  categoria: string;
+  estado: 'PENDIENTE' | 'VERIFICADO' | 'OBSERVADO' | 'RECHAZADO' | 'SUSPENDIDO';
+  reputacion: { promedio: number; cantidad: number };
+}
+
+// Reseña tal como la devuelve GET /v1/vendedores/{id}/resenas (las 50 más recientes)
+export interface Resena {
+  id: string;
+  subpedidoId: string;
+  vendedorId: string;
+  compradorId: string;
+  calificacion: number;
+  comentario: string;
+  creadaEn: string;
+}
+
+// Varias tarjetas del mismo vendedor comparten una sola solicitud. Dura 30 s, como el Cache-Aside
+// del perfil en el servidor (ADR-TAC-VEN-03); una falla no se guarda.
+const perfiles = new Map<string, { promesa: Promise<PerfilVendedor>; vence: number }>();
+function perfilVendedor(id: string): Promise<PerfilVendedor> {
+  const guardado = perfiles.get(id);
+  if (guardado && guardado.vence > Date.now()) return guardado.promesa;
+  const promesa = pedir<PerfilVendedor>(`/v1/vendedores/${encodeURIComponent(id)}`);
+  perfiles.set(id, { promesa, vence: Date.now() + 30_000 });
+  promesa.catch(() => perfiles.delete(id));
+  return promesa;
+}
+
 // Aviso en vivo: tipo = nombre del evento de dominio
 export interface MensajeTiempoReal {
   tipo: string;
@@ -148,6 +180,9 @@ export const api = {
     pedir<{ items: ProductoResumen[] }>(
       `/v1/busqueda/productos/${encodeURIComponent(id)}/similares?limite=${limite}`,
     ),
+  perfilVendedor,
+  resenasVendedor: (id: string) =>
+    pedir<{ items: Resena[] }>(`/v1/vendedores/${encodeURIComponent(id)}/resenas`),
   consultarAsistente: (mensaje: string) =>
     pedir<RespuestaAsistente>('/v1/asistente/consultas', {
       method: 'POST',
