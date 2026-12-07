@@ -1,69 +1,69 @@
 import { useState } from 'react';
 import { CajaBusqueda } from './componentes/componentes';
-import { BarraCategorias } from './componentes/navegacion-categorias';
+import { BarraCategorias, buscarCategoria } from './componentes/navegacion-categorias';
+import { useConsulta } from './hooks/useConsulta';
+import { INICIO, useRuta, type Ruta } from './hooks/useRuta';
 import { PanelAsistente } from './paginas/asistente';
 import { PaginaBusqueda, PaginaCarrito, PaginaFicha } from './paginas/paginas';
 import { PaginaSubpedidosNuevos } from './paginas/subpedidos';
 import { PaginaVendedor } from './paginas/vendedor';
-import type { NodoCategoria } from './servicios/api';
+import { api } from './servicios/api';
 import './estilos.css';
 
-type Vista =
-  | { pagina: 'busqueda' }
-  | { pagina: 'ficha'; productoId: string }
-  | { pagina: 'carrito' }
-  | { pagina: 'subpedidos' }
-  // `volverA`: la vista desde la que se abrió el perfil (ficha o resultados)
-  | { pagina: 'vendedor'; vendedorId: string; volverA: Vista };
-
-// Capas: paginas → componentes → servicios (clientes HTTP).
+// Capas: paginas → componentes → servicios (clientes HTTP). La vista actual vive en la URL
+// (hooks/useRuta.ts), así «Atrás» del navegador vuelve a la categoría o página anterior.
 export default function App() {
-  const [vista, setVista] = useState<Vista>({ pagina: 'busqueda' });
-  const [texto, setTexto] = useState('');
-  const [categoria, setCategoria] = useState<NodoCategoria | null>(null);
-  // Cambia al volver al inicio para vaciar la caja de búsqueda
-  const [reinicios, setReinicios] = useState(0);
-  // Cambia en cada búsqueda o clic en el logo: vuelve a consultar aunque el texto sea el mismo
+  const { ruta, navegar, volver } = useRuta();
+  // Árbol de categorías (svc-catalogo, sin OpenSearch): chips y nombre de la categoría elegida
+  const arbol = useConsulta(() => api.categorias(), []);
+  // Cambia en cada búsqueda o clic en el logo: vuelve a consultar aunque la URL no cambie
   // (p. ej. clic en «Qhatu» con OpenSearch caído muestra el modo degradado, ESC-CAT-01)
   const [consultas, setConsultas] = useState(0);
 
-  const abrir = (productoId: string) => setVista({ pagina: 'ficha', productoId });
-  const verVendedor = (vendedorId: string) =>
-    setVista((v) => ({ pagina: 'vendedor', vendedorId, volverA: v }));
-  const inicio = () => {
-    setTexto('');
-    setCategoria(null);
-    setReinicios((n) => n + 1);
+  const busqueda = ruta.vista === 'busqueda' ? ruta : null;
+  const categoria = busqueda?.categoriaId
+    ? (buscarCategoria(arbol.datos?.categorias ?? [], busqueda.categoriaId) ?? {
+        id: busqueda.categoriaId,
+        nombre: 'Categoría',
+        hijas: [],
+      })
+    : null;
+
+  const abrir = (productoId: string) => navegar({ vista: 'ficha', productoId });
+  const verVendedor = (vendedorId: string) => navegar({ vista: 'vendedor', vendedorId });
+  const buscar = (destino: Ruta) => {
     setConsultas((n) => n + 1);
-    setVista({ pagina: 'busqueda' });
+    navegar(destino);
   };
-  const actual = (pagina: Vista['pagina']) => (vista.pagina === pagina ? 'page' : undefined);
+  const actual = (vista: Ruta['vista']) => (ruta.vista === vista ? 'page' : undefined);
 
   return (
     <>
       <header className="encabezado">
         <div className="contenedor encabezado-interior">
-          <button className="logo" onClick={inicio} aria-label="Qhatu, ir al inicio">
+          <button className="logo" onClick={() => buscar(INICIO)} aria-label="Qhatu, ir al inicio">
             Qhatu<small>marketplace</small>
           </button>
           <CajaBusqueda
-            key={reinicios}
-            alBuscar={(t) => {
-              setTexto(t);
-              setConsultas((n) => n + 1);
-              setVista({ pagina: 'busqueda' });
-            }}
+            // Muestra el texto de la URL: se vacía al ir al inicio y se repone con «Atrás»
+            key={busqueda?.q ?? ''}
+            inicial={busqueda?.q ?? ''}
+            alBuscar={(q) =>
+              buscar({
+                vista: 'busqueda',
+                q,
+                categoriaId: busqueda?.categoriaId ?? null,
+                pagina: 1,
+              })
+            }
           />
           <nav className="acciones" aria-label="Principal">
-            <button
-              aria-current={actual('carrito')}
-              onClick={() => setVista({ pagina: 'carrito' })}
-            >
+            <button aria-current={actual('carrito')} onClick={() => navegar({ vista: 'carrito' })}>
               <span aria-hidden>🛒</span> Carrito
             </button>
             <button
               aria-current={actual('subpedidos')}
-              onClick={() => setVista({ pagina: 'subpedidos' })}
+              onClick={() => navegar({ vista: 'subpedidos' })}
             >
               Subpedidos<span className="opcional"> nuevos</span>
             </button>
@@ -71,39 +71,51 @@ export default function App() {
         </div>
       </header>
       <BarraCategorias
+        categorias={arbol.datos?.categorias ?? []}
         seleccionada={categoria?.id ?? null}
-        alElegir={(c) => {
-          setCategoria(c);
-          setVista({ pagina: 'busqueda' });
-        }}
+        alElegir={(c) =>
+          navegar({
+            vista: 'busqueda',
+            q: busqueda?.q ?? '',
+            categoriaId: c?.id ?? null,
+            pagina: 1,
+          })
+        }
       />
       <main className="contenedor">
-        {vista.pagina === 'busqueda' && (
+        {busqueda && (
           <>
-            {/* Si el asistente responde 503 (apagado en el Cyber Wow) el panel se oculta solo */}
+            {/* Con ASISTENTE_HABILITADO=false (GET /v1/asistente/estado) el panel no aparece */}
             <PanelAsistente alAbrir={abrir} />
             <PaginaBusqueda
-              key={`${consultas}-${categoria?.id ?? 'todo'}`}
-              texto={texto}
+              key={`${consultas}-${busqueda.q}-${busqueda.categoriaId ?? 'todo'}-${busqueda.pagina}`}
+              texto={busqueda.q}
               categoria={categoria}
+              pagina={busqueda.pagina}
+              alCambiarPagina={(pagina) => navegar({ ...busqueda, pagina })}
               alAbrir={abrir}
               alVerVendedor={verVendedor}
             />
           </>
         )}
-        {vista.pagina === 'ficha' && (
+        {ruta.vista === 'ficha' && (
           <PaginaFicha
-            productoId={vista.productoId}
-            alVolver={() => setVista({ pagina: 'busqueda' })}
+            key={ruta.productoId}
+            productoId={ruta.productoId}
+            alVolver={() => volver()}
             alAbrir={abrir}
             alVerVendedor={verVendedor}
           />
         )}
-        {vista.pagina === 'vendedor' && (
-          <PaginaVendedor vendedorId={vista.vendedorId} alVolver={() => setVista(vista.volverA)} />
+        {ruta.vista === 'vendedor' && (
+          <PaginaVendedor
+            key={ruta.vendedorId}
+            vendedorId={ruta.vendedorId}
+            alVolver={() => volver()}
+          />
         )}
-        {vista.pagina === 'subpedidos' && <PaginaSubpedidosNuevos />}
-        {vista.pagina === 'carrito' && <PaginaCarrito />}
+        {ruta.vista === 'subpedidos' && <PaginaSubpedidosNuevos />}
+        {ruta.vista === 'carrito' && <PaginaCarrito />}
       </main>
       <footer className="pie">
         <div className="contenedor">

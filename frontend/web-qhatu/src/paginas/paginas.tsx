@@ -12,9 +12,9 @@ import { useConsulta } from '../hooks/useConsulta';
 import {
   api,
   ErrorApi,
+  RESULTADOS_POR_PAGINA,
   type ItemCarrito,
   type NodoCategoria,
-  type ProductoResumen,
 } from '../servicios/api';
 
 // Búsqueda (RF-CAT-04): si la búsqueda está en modo degradado (503, ESC-CAT-01), se muestra la
@@ -23,39 +23,23 @@ import {
 export function PaginaBusqueda({
   texto,
   categoria,
+  pagina,
+  alCambiarPagina,
   alAbrir,
   alVerVendedor,
 }: {
   texto: string;
   categoria: NodoCategoria | null;
+  pagina: number;
+  alCambiarPagina: (pagina: number) => void;
   alAbrir: (id: string) => void;
   alVerVendedor: (vendedorId: string) => void;
 }) {
   const { datos, error, falla, cargando, recargar } = useConsulta(
-    () => api.buscar(texto, 'relevancia', categoria?.id),
-    [texto, categoria?.id],
+    () => api.buscar(texto, 'relevancia', categoria?.id, pagina),
+    [texto, categoria?.id, pagina],
   );
   const degradada = falla instanceof ErrorApi && falla.estado === 503;
-  // Páginas siguientes (svc-busqueda devuelve 24 por página). App remonta esta página al cambiar
-  // de búsqueda o de categoría, así que no hace falta reiniciarlas aquí.
-  const [mas, setMas] = useState<ProductoResumen[]>([]);
-  const [pagina, setPagina] = useState(1);
-  const [cargandoMas, setCargandoMas] = useState(false);
-  const [errorMas, setErrorMas] = useState<string | null>(null);
-  const items = datos ? [...datos.items, ...mas] : [];
-  const verMas = async () => {
-    setCargandoMas(true);
-    setErrorMas(null);
-    try {
-      const r = await api.buscar(texto, 'relevancia', categoria?.id, pagina + 1);
-      setMas((m) => [...m, ...r.items]);
-      setPagina((p) => p + 1);
-    } catch (e) {
-      setErrorMas((e as Error).message);
-    } finally {
-      setCargandoMas(false);
-    }
-  };
   return (
     <section>
       <div className="cabecera-resultados">
@@ -86,7 +70,7 @@ export function PaginaBusqueda({
         </p>
       )}
       <div className="grilla">
-        {items.map((p) => (
+        {datos?.items.map((p) => (
           <TarjetaProducto
             key={p.productoId}
             producto={p}
@@ -95,17 +79,50 @@ export function PaginaBusqueda({
           />
         ))}
       </div>
-      {datos && items.length < datos.total && (
-        <div className="ver-mas">
-          <Mensaje error={errorMas} />
-          <button onClick={verMas} disabled={cargandoMas}>
-            {cargandoMas
-              ? 'Cargando…'
-              : `Ver más productos (${datos.total - items.length} restantes)`}
-          </button>
-        </div>
+      {datos && (
+        <Paginado
+          pagina={pagina}
+          paginas={Math.ceil(datos.total / RESULTADOS_POR_PAGINA)}
+          alCambiar={alCambiarPagina}
+        />
       )}
     </section>
+  );
+}
+
+// Paginado de resultados (svc-busqueda devuelve páginas de 24). Cada página es una URL
+// (?pagina=2), así «Atrás» del navegador vuelve a la anterior.
+function Paginado({
+  pagina,
+  paginas,
+  alCambiar,
+}: {
+  pagina: number;
+  paginas: number;
+  alCambiar: (pagina: number) => void;
+}) {
+  if (paginas <= 1 && pagina <= 1) return null;
+  const numeros = Array.from({ length: paginas }, (_, i) => i + 1);
+  return (
+    <nav className="paginado" aria-label="Páginas de resultados">
+      <button disabled={pagina <= 1} onClick={() => alCambiar(pagina - 1)}>
+        ← Anterior
+      </button>
+      {numeros.map((n) => (
+        <button
+          key={n}
+          className="chip"
+          aria-pressed={n === pagina}
+          aria-current={n === pagina ? 'page' : undefined}
+          onClick={() => alCambiar(n)}
+        >
+          {n}
+        </button>
+      ))}
+      <button disabled={pagina >= paginas} onClick={() => alCambiar(pagina + 1)}>
+        Siguiente →
+      </button>
+    </nav>
   );
 }
 

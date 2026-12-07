@@ -932,11 +932,16 @@ input:focus-visible {
   }
 }
 
-/* «Ver más productos»: siguientes páginas de 24 resultados de svc-busqueda */
-.ver-mas {
+/* Paginado de resultados: páginas de 24 de svc-busqueda (?pagina=N en la URL) */
+.paginado {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 8px;
-  margin: 24px 0 8px;
+  margin: 28px 0 8px;
+}
+
+.paginado .chip {
+  min-width: 40px;
 }

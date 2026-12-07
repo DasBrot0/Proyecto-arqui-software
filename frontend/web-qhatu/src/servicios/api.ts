@@ -75,6 +75,9 @@ export interface ProductoResumen {
   categoriaId?: string | null;
 }
 
+// Tamaño de página de GET /v1/busqueda (TAMANO_PAGINA de svc-busqueda)
+export const RESULTADOS_POR_PAGINA = 24;
+
 export interface ResultadoBusqueda {
   total: number;
   pagina: number;
