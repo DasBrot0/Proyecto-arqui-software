@@ -109,6 +109,8 @@ Cada `compra-en-vivo.mjs` descuenta 1 de la chompa: tras unas 12 compras el chec
 
 En la Web Qhatu el usuario se cambia con `localStorage.setItem('qhatu.usuario', '<uuid>')` y el vendedor del panel en vivo con `qhatu.vendedor`.
 
+**Catálogo ampliado (opcional, recomendado para la exposición).** Con el stack arriba, `node infra/local/demo/sembrar-demo.mjs` registra por la API de `svc-vendedores` al vendedor demo («Mercado Andino») y a 4 tiendas más (Tejidos Puno, Plata de Catacaos, Café de Altura, Andes Outdoor), espera a que queden `VERIFICADO`, crea 4 categorías (Joyería, Hogar y decoración, Deportes y aventura y Bebidas, hija de Alimentos) y publica 23 productos por la API de `svc-catalogo`; al final reconstruye el índice de búsqueda para incluir también las semillas SQL. Nada se inserta por SQL: todo pasa por cifrado del documento, índice ciego, verificación, moderación, sanitización y outbox. Es idempotente (se puede repetir sin duplicar) y hay que volver a ejecutarlo tras `docker compose down -v`. Si los vendedores quedan `PENDIENTE`, `PROVEEDOR_IDENTIDAD_FALLAS` debe ser `0`.
+
 ## 6. Flujo principal (compra protegida)
 
 **Por la interfaz:** abrir http://localhost:8080 → buscar «chompa» → ficha → agregar al carrito → checkout (distrito Miraflores). En otra pestaña, el panel «Subpedidos nuevos» del vendedor recibe el aviso en vivo.
