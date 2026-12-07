@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { CajaBusqueda } from './componentes/componentes';
+import { BarraCategorias } from './componentes/navegacion-categorias';
 import { PanelAsistente } from './paginas/asistente';
 import { PaginaBusqueda, PaginaCarrito, PaginaFicha } from './paginas/paginas';
 import { PaginaSubpedidosNuevos } from './paginas/subpedidos';
+import type { NodoCategoria } from './servicios/api';
 import './estilos.css';
 
 type Vista =
@@ -13,32 +16,81 @@ type Vista =
 // Capas: paginas → componentes → servicios (clientes HTTP).
 export default function App() {
   const [vista, setVista] = useState<Vista>({ pagina: 'busqueda' });
+  const [texto, setTexto] = useState('');
+  const [categoria, setCategoria] = useState<NodoCategoria | null>(null);
+  // Cambia al volver al inicio para vaciar la caja de búsqueda
+  const [reinicios, setReinicios] = useState(0);
+
+  const abrir = (productoId: string) => setVista({ pagina: 'ficha', productoId });
+  const inicio = () => {
+    setTexto('');
+    setCategoria(null);
+    setReinicios((n) => n + 1);
+    setVista({ pagina: 'busqueda' });
+  };
+  const actual = (pagina: Vista['pagina']) => (vista.pagina === pagina ? 'page' : undefined);
+
   return (
-    <main>
-      <header>
-        <h1 onClick={() => setVista({ pagina: 'busqueda' })}>Qhatu</h1>
-        <nav>
-          <button onClick={() => setVista({ pagina: 'busqueda' })}>Buscar</button>
-          <button onClick={() => setVista({ pagina: 'carrito' })}>Carrito</button>
-          <button onClick={() => setVista({ pagina: 'subpedidos' })}>Subpedidos nuevos</button>
-        </nav>
+    <>
+      <header className="encabezado">
+        <div className="contenedor encabezado-interior">
+          <button className="logo" onClick={inicio} aria-label="Qhatu, ir al inicio">
+            Qhatu<small>marketplace</small>
+          </button>
+          <CajaBusqueda
+            key={reinicios}
+            alBuscar={(t) => {
+              setTexto(t);
+              setVista({ pagina: 'busqueda' });
+            }}
+          />
+          <nav className="acciones" aria-label="Principal">
+            <button
+              aria-current={actual('carrito')}
+              onClick={() => setVista({ pagina: 'carrito' })}
+            >
+              <span aria-hidden>🛒</span> Carrito
+            </button>
+            <button
+              aria-current={actual('subpedidos')}
+              onClick={() => setVista({ pagina: 'subpedidos' })}
+            >
+              Subpedidos<span className="opcional"> nuevos</span>
+            </button>
+          </nav>
+        </div>
       </header>
-      {vista.pagina === 'busqueda' && (
-        <>
-          {/* Si el asistente responde 503 (apagado en el Cyber Wow) el panel se oculta solo */}
-          <PanelAsistente alAbrir={(productoId) => setVista({ pagina: 'ficha', productoId })} />
-          <PaginaBusqueda alAbrir={(productoId) => setVista({ pagina: 'ficha', productoId })} />
-        </>
-      )}
-      {vista.pagina === 'ficha' && (
-        <PaginaFicha
-          productoId={vista.productoId}
-          alVolver={() => setVista({ pagina: 'busqueda' })}
-          alAbrir={(productoId) => setVista({ pagina: 'ficha', productoId })}
-        />
-      )}
-      {vista.pagina === 'subpedidos' && <PaginaSubpedidosNuevos />}
-      {vista.pagina === 'carrito' && <PaginaCarrito />}
-    </main>
+      <BarraCategorias
+        seleccionada={categoria?.id ?? null}
+        alElegir={(c) => {
+          setCategoria(c);
+          setVista({ pagina: 'busqueda' });
+        }}
+      />
+      <main className="contenedor">
+        {vista.pagina === 'busqueda' && (
+          <>
+            {/* Si el asistente responde 503 (apagado en el Cyber Wow) el panel se oculta solo */}
+            <PanelAsistente alAbrir={abrir} />
+            <PaginaBusqueda texto={texto} categoria={categoria} alAbrir={abrir} />
+          </>
+        )}
+        {vista.pagina === 'ficha' && (
+          <PaginaFicha
+            productoId={vista.productoId}
+            alVolver={() => setVista({ pagina: 'busqueda' })}
+            alAbrir={abrir}
+          />
+        )}
+        {vista.pagina === 'subpedidos' && <PaginaSubpedidosNuevos />}
+        {vista.pagina === 'carrito' && <PaginaCarrito />}
+      </main>
+      <footer className="pie">
+        <div className="contenedor">
+          <span>Qhatu · marketplace con pago protegido</span>
+          <span>Productos de vendedores verificados de todo el Perú</span>
+        </div>
+      </footer>
+    </>
   );
 }

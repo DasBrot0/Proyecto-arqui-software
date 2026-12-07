@@ -37,8 +37,8 @@ export function PaginaSubpedidosNuevos() {
 
   const nuevos = datos?.items.filter((s) => s.estado === 'en_preparacion') ?? [];
   return (
-    <section>
-      <h2>Subpedidos nuevos</h2>
+    <section className="panel">
+      <h1>Subpedidos nuevos</h1>
       <p className={`conexion ${estado}`}>{TEXTO_ESTADO[estado]}</p>
       {avisos.length > 0 && (
         <ul className="avisos">
@@ -49,7 +49,7 @@ export function PaginaSubpedidosNuevos() {
       )}
       <Mensaje error={error} cargando={cargando && !datos} />
       {datos && !nuevos.length && <p className="mensaje">No tienes subpedidos por despachar.</p>}
-      <ul>
+      <ul className="lista-subpedidos">
         {nuevos.map((s) => (
           <li key={s.subpedidoId}>
             Subpedido {s.subpedidoId.slice(0, 8)} · {s.items.reduce((n, i) => n + i.cantidad, 0)}{' '}

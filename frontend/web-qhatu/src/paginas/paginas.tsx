@@ -1,33 +1,61 @@
 import { useState, type FormEvent } from 'react';
 import {
-  CajaBusqueda,
   formatearPrecio,
   Mensaje,
   TarjetaProducto,
+  TEXTO_ESTADO,
+  VisualProducto,
 } from '../componentes/componentes';
 import { NavegacionDegradada } from '../componentes/navegacion-categorias';
 import { useConsulta } from '../hooks/useConsulta';
-import { api, ErrorApi } from '../servicios/api';
+import { api, ErrorApi, type ItemCarrito, type NodoCategoria } from '../servicios/api';
 
 // Búsqueda (RF-CAT-04): si la búsqueda está en modo degradado (503, ESC-CAT-01), se muestra la
-// navegación por categorías de svc-catalogo, que no depende de OpenSearch.
-export function PaginaBusqueda({ alAbrir }: { alAbrir: (id: string) => void }) {
-  const [texto, setTexto] = useState('');
-  const { datos, error, falla, cargando, recargar } = useConsulta(() => api.buscar(texto), [texto]);
+// navegación por categorías de svc-catalogo, que no depende de OpenSearch. El texto y la categoría
+// llegan del encabezado (caja de búsqueda y barra de categorías).
+export function PaginaBusqueda({
+  texto,
+  categoria,
+  alAbrir,
+}: {
+  texto: string;
+  categoria: NodoCategoria | null;
+  alAbrir: (id: string) => void;
+}) {
+  const { datos, error, falla, cargando, recargar } = useConsulta(
+    () => api.buscar(texto, 'relevancia', categoria?.id),
+    [texto, categoria?.id],
+  );
   const degradada = falla instanceof ErrorApi && falla.estado === 503;
   return (
     <section>
-      <CajaBusqueda alBuscar={setTexto} />
+      <div className="cabecera-resultados">
+        <h1>
+          {texto ? `Resultados para «${texto}»` : (categoria?.nombre ?? 'Todos los productos')}
+        </h1>
+        {datos && (
+          <p>
+            {datos.total} {datos.total === 1 ? 'producto' : 'productos'}
+          </p>
+        )}
+      </div>
       {degradada ? (
         <NavegacionDegradada
+          key={categoria?.id}
           reintentarEn={(falla as ErrorApi).reintentarEn}
           alReintentar={recargar}
           alAbrir={alAbrir}
+          categoriaInicial={categoria}
         />
       ) : (
         <Mensaje error={error} cargando={cargando} />
       )}
-      {datos && <p>{datos.total} resultados</p>}
+      {datos && datos.total === 0 && (
+        <p className="vacio">
+          No encontramos productos{texto ? ` para «${texto}»` : ''}. Prueba con otra palabra o
+          categoría.
+        </p>
+      )}
       <div className="grilla">
         {datos?.items.map((p) => (
           <TarjetaProducto key={p.productoId} producto={p} alAbrir={alAbrir} />
@@ -59,21 +87,38 @@ export function PaginaFicha({
   };
   return (
     <section>
-      <button onClick={alVolver}>← Volver</button>
+      <button className="enlace volver" onClick={alVolver}>
+        ← Volver a los resultados
+      </button>
       <Mensaje error={error} cargando={cargando} />
       {datos && (
         <article className="ficha">
-          <h2>{datos.titulo}</h2>
-          <p className="precio">{formatearPrecio(datos.precio)}</p>
-          {/* La descripción ya llega sanitizada por svc-catalogo con lista blanca (ADR-TAC-CAT-06,
+          <VisualProducto titulo={datos.titulo} categoriaId={datos.categoriaId} />
+          <div className="ficha-info">
+            <h1>{datos.titulo}</h1>
+            <p className="precio precio-grande">{formatearPrecio(datos.precio)}</p>
+            <p className={`disponibilidad ${datos.estado}`}>
+              {datos.estado === 'disponible' ? 'En stock' : TEXTO_ESTADO[datos.estado]}
+            </p>
+            <button
+              className="boton-primario boton-grande"
+              disabled={datos.estado !== 'disponible'}
+              onClick={agregar}
+            >
+              {datos.estado === 'disponible' ? 'Agregar al carrito' : 'Agotado'}
+            </button>
+            {aviso && (
+              <p className="mensaje" role="status">
+                {aviso}
+              </p>
+            )}
+            <h2 className="subtitulo">Descripción</h2>
+            {/* La descripción ya llega sanitizada por svc-catalogo con lista blanca (ADR-TAC-CAT-06,
               alternativa elegida: sanitizar al guardar). La suite de 118 cargas XSS de
               svc-catalogo/test/integracion/xss.test.ts verifica que solo lleguen p, br, strong,
               em, ul, ol y li sin atributos; por eso aquí se puede insertar como HTML. */}
-          <div dangerouslySetInnerHTML={{ __html: datos.descripcion }} />
-          <button disabled={datos.estado !== 'disponible'} onClick={agregar}>
-            {datos.estado === 'disponible' ? 'Agregar al carrito' : 'Agotado'}
-          </button>
-          {aviso && <p className="mensaje">{aviso}</p>}
+            <div className="descripcion" dangerouslySetInnerHTML={{ __html: datos.descripcion }} />
+          </div>
         </article>
       )}
       {alAbrir && <ProductosSimilares productoId={productoId} alAbrir={alAbrir} />}
@@ -92,8 +137,8 @@ function ProductosSimilares({
   const { datos } = useConsulta(() => api.similares(productoId), [productoId]);
   if (!datos?.items.length) return null;
   return (
-    <aside>
-      <h3>Productos similares</h3>
+    <aside className="similares">
+      <h2>Productos similares</h2>
       <div className="grilla">
         {datos.items.map((p) => (
           <TarjetaProducto key={p.productoId} producto={p} alAbrir={alAbrir} />
@@ -134,35 +179,90 @@ export function PaginaCarrito() {
     }
   };
 
+  // Solo para mostrar: el monto que se cobra lo calcula svc-pedidos en el checkout
+  const subtotal = (datos?.grupos ?? []).reduce(
+    (s, g) => s + Math.round(Number(g.subtotal) * 100),
+    0,
+  );
+
   return (
     <section>
-      <h2>Carrito</h2>
+      <h1>Carrito</h1>
       <Mensaje error={error} cargando={cargando} />
-      {datos?.grupos.map((g) => (
-        <div key={g.vendedorId} className="grupo">
-          <h3>Vendedor {g.vendedorId.slice(0, 8)}</h3>
-          <ul>
-            {g.items.map((i) => (
-              <li key={i.productoId}>
-                {i.titulo ?? i.productoId} × {i.cantidad}
-                {i.precio && ` — ${formatearPrecio(i.precio)}`}{' '}
-                <button onClick={() => api.quitarDelCarrito(i.productoId).then(recargar)}>
-                  Quitar
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-      {datos && datos.items.length > 0 && (
-        <form className="checkout" onSubmit={pagar}>
-          <input name="distrito" placeholder="Distrito" required defaultValue="Miraflores" />
-          <input name="direccion" placeholder="Dirección" required />
-          <input name="correo" type="email" placeholder="Correo" required />
-          <button type="submit">Pagar con pago protegido</button>
-        </form>
+      {datos && datos.items.length === 0 && (
+        <p className="vacio">Tu carrito está vacío. Busca un producto y agrégalo desde su ficha.</p>
       )}
-      {resultado && <p className="mensaje">{resultado}</p>}
+      {datos && datos.items.length > 0 && (
+        <div className="carrito">
+          <div>
+            {datos.grupos.map((g) => (
+              <div key={g.vendedorId} className="grupo">
+                <h2>Vendedor {g.vendedorId.slice(0, 8)}</h2>
+                <ul className="lineas-carrito">
+                  {g.items.map((i) => (
+                    <LineaCarrito
+                      key={i.productoId}
+                      item={i}
+                      alQuitar={() => api.quitarDelCarrito(i.productoId).then(recargar)}
+                    />
+                  ))}
+                </ul>
+                <p className="subtotal-grupo">Subtotal: {formatearPrecio(g.subtotal)}</p>
+              </div>
+            ))}
+          </div>
+          <aside className="resumen" aria-label="Resumen del pedido">
+            <h2>Resumen</h2>
+            <p className="resumen-fila">
+              <span>Subtotal</span>
+              <span>{formatearPrecio(subtotal / 100)}</span>
+            </p>
+            <p className="nota">El precio, el stock y el envío se confirman al pagar.</p>
+            <form className="checkout" onSubmit={pagar}>
+              <label>
+                Distrito
+                <input name="distrito" required defaultValue="Miraflores" />
+              </label>
+              <label>
+                Dirección
+                <input name="direccion" placeholder="Av. Larco 123" required />
+              </label>
+              <label>
+                Correo
+                <input name="correo" type="email" placeholder="tu@correo.com" required />
+              </label>
+              <button type="submit" className="boton-primario boton-grande">
+                Pagar con pago protegido
+              </button>
+            </form>
+          </aside>
+        </div>
+      )}
+      {resultado && (
+        <p className="mensaje" role="status">
+          {resultado}
+        </p>
+      )}
     </section>
+  );
+}
+
+// Línea del carrito: el título se lee de la ficha vigente (svc-pedidos solo devuelve el id)
+function LineaCarrito({ item, alQuitar }: { item: ItemCarrito; alQuitar: () => void }) {
+  const { datos } = useConsulta(() => api.ficha(item.productoId), [item.productoId]);
+  const titulo = datos?.titulo ?? item.titulo ?? item.productoId;
+  return (
+    <li>
+      <VisualProducto titulo={titulo} categoriaId={datos?.categoriaId} />
+      <span className="linea-info">
+        <strong>{titulo}</strong>
+        <span>
+          {item.cantidad} × {item.precio ? formatearPrecio(item.precio) : '—'}
+        </span>
+      </span>
+      <button className="enlace" onClick={alQuitar}>
+        Quitar
+      </button>
+    </li>
   );
 }

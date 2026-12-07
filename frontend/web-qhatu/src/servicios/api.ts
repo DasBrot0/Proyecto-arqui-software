@@ -71,6 +71,8 @@ export interface ProductoResumen {
   titulo: string;
   precio: number | string;
   estado: string;
+  vendedorId?: string;
+  categoriaId?: string | null;
 }
 
 export interface ResultadoBusqueda {
@@ -82,6 +84,7 @@ export interface ResultadoBusqueda {
 export interface Ficha {
   productoId: string;
   vendedorId: string;
+  categoriaId: string | null;
   titulo: string;
   descripcion: string;
   precio: string;
@@ -102,7 +105,7 @@ export interface ItemCarrito {
 }
 
 export interface Carrito {
-  grupos: { vendedorId: string; items: ItemCarrito[] }[];
+  grupos: { vendedorId: string; subtotal: string; items: ItemCarrito[] }[];
   items: ItemCarrito[];
 }
 
@@ -128,8 +131,11 @@ export interface MensajeTiempoReal {
 }
 
 export const api = {
-  buscar: (q: string, orden = 'relevancia') =>
-    pedir<ResultadoBusqueda>(`/v1/busqueda?${new URLSearchParams({ q, orden })}`),
+  // `categoria` filtra por categoriaId exacto (contratos/apis/busqueda.v1.yaml)
+  buscar: (q: string, orden = 'relevancia', categoria?: string) =>
+    pedir<ResultadoBusqueda>(
+      `/v1/busqueda?${new URLSearchParams({ q, orden, ...(categoria && { categoria }) })}`,
+    ),
   sugerir: (q: string) =>
     pedir<{ sugerencias: string[] }>(`/v1/sugerencias?${new URLSearchParams({ q })}`),
   // Navegación por categorías (svc-catalogo, sin OpenSearch): la usa el modo degradado (ESC-CAT-01)

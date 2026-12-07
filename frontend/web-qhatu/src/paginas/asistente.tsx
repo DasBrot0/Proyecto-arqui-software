@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { formatearPrecio, Mensaje } from '../componentes/componentes';
+import { formatearPrecio, Mensaje, VisualProducto } from '../componentes/componentes';
 import { useConsulta } from '../hooks/useConsulta';
 import { api, ErrorApi, type RespuestaAsistente } from '../servicios/api';
 
@@ -39,8 +39,16 @@ export function PanelAsistente({ alAbrir }: { alAbrir: (id: string) => void }) {
   };
 
   return (
-    <section className="asistente">
-      <h2>Asistente de compra</h2>
+    <section className="asistente" aria-labelledby="titulo-asistente">
+      <div className="asistente-encabezado">
+        <span className="asistente-icono" aria-hidden>
+          ✨
+        </span>
+        <div>
+          <h2 id="titulo-asistente">Asistente de compra</h2>
+          <p>Cuéntale qué buscas y te recomienda productos.</p>
+        </div>
+      </div>
       <form className="caja-busqueda" onSubmit={consultar}>
         <input
           aria-label="Pregunta al asistente"
@@ -49,20 +57,20 @@ export function PanelAsistente({ alAbrir }: { alAbrir: (id: string) => void }) {
           value={mensaje}
           onChange={(e) => setMensaje(e.target.value)}
         />
-        <button type="submit" disabled={cargando}>
+        <button type="submit" className="boton-primario" disabled={cargando}>
           Preguntar
         </button>
       </form>
       <Mensaje error={error} cargando={cargando} />
       {respuesta && (
-        <>
+        <div className="asistente-respuesta">
           <p>{respuesta.respuesta}</p>
-          <div className="grilla">
+          <div className="recomendaciones">
             {respuesta.productos.map((p) => (
               <TarjetaRecomendada key={p.productoId} {...p} alAbrir={alAbrir} />
             ))}
           </div>
-        </>
+        </div>
       )}
     </section>
   );
@@ -81,10 +89,13 @@ function TarjetaRecomendada({
   const { datos } = useConsulta(() => api.ficha(productoId), [productoId]);
   if (!datos) return null;
   return (
-    <button className="tarjeta" onClick={() => alAbrir(productoId)}>
-      <strong>{datos.titulo}</strong>
-      <span>{formatearPrecio(datos.precio)}</span>
-      <small>{motivo}</small>
+    <button className="tarjeta-recomendada" onClick={() => alAbrir(productoId)}>
+      <VisualProducto titulo={datos.titulo} categoriaId={datos.categoriaId} />
+      <span>
+        <strong>{datos.titulo}</strong>
+        <span className="precio">{formatearPrecio(datos.precio)}</span>
+        <small>{motivo}</small>
+      </span>
     </button>
   );
 }

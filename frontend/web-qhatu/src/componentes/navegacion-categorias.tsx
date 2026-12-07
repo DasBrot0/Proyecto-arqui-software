@@ -10,16 +10,18 @@ export function NavegacionDegradada({
   reintentarEn,
   alReintentar,
   alAbrir,
+  categoriaInicial = null,
 }: {
   reintentarEn?: number;
   alReintentar: () => void;
   alAbrir: (id: string) => void;
+  categoriaInicial?: NodoCategoria | null;
 }) {
   const arbol = useConsulta(() => api.categorias(), []);
-  const [categoria, setCategoria] = useState<NodoCategoria | null>(null);
+  const [categoria, setCategoria] = useState<NodoCategoria | null>(categoriaInicial);
   return (
     <div className="degradada">
-      <p className="mensaje">
+      <p className="mensaje" role="status">
         La búsqueda por texto no está disponible ahora
         {reintentarEn ? `; vuelve a intentar en ${reintentarEn} s` : ''}. Mientras tanto, explora
         por categorías. <button onClick={alReintentar}>Reintentar búsqueda</button>
@@ -30,6 +32,43 @@ export function NavegacionDegradada({
         <ProductosDeCategoria key={categoria.id} categoria={categoria} alAbrir={alAbrir} />
       )}
     </div>
+  );
+}
+
+// Barra de categorías bajo el encabezado. El árbol lo sirve svc-catalogo (no OpenSearch), así que
+// sigue visible aunque la búsqueda esté en modo degradado. Las hijas van después de su padre.
+export function BarraCategorias({
+  seleccionada,
+  alElegir,
+}: {
+  seleccionada: string | null;
+  alElegir: (c: NodoCategoria | null) => void;
+}) {
+  const { datos } = useConsulta(() => api.categorias(), []);
+  const aplanar = (nodos: NodoCategoria[]): NodoCategoria[] =>
+    nodos.flatMap((n) => [n, ...aplanar(n.hijas)]);
+  return (
+    <nav className="barra-categorias" aria-label="Categorías">
+      <div className="contenedor chips">
+        <button
+          className="chip"
+          aria-pressed={seleccionada === null}
+          onClick={() => alElegir(null)}
+        >
+          Todo
+        </button>
+        {aplanar(datos?.categorias ?? []).map((c) => (
+          <button
+            key={c.id}
+            className="chip"
+            aria-pressed={seleccionada === c.id}
+            onClick={() => alElegir(c)}
+          >
+            {c.nombre}
+          </button>
+        ))}
+      </div>
+    </nav>
   );
 }
 
@@ -67,7 +106,9 @@ function ProductosDeCategoria({
     <section>
       <h3>{categoria.nombre}</h3>
       <Mensaje error={error} cargando={cargando} />
-      {datos && datos.items.length === 0 && <p>No hay productos en esta categoría.</p>}
+      {datos && datos.items.length === 0 && (
+        <p className="vacio">No hay productos en esta categoría.</p>
+      )}
       <div className="grilla">
         {datos?.items.map((p) => (
           <TarjetaProducto key={p.productoId} producto={p} alAbrir={alAbrir} />
