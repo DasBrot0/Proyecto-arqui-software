@@ -30,8 +30,14 @@ export function Mensaje({ error, cargando }: { error?: string | null; cargando?:
   return null;
 }
 
-export function CajaBusqueda({ alBuscar }: { alBuscar: (texto: string) => void }) {
-  const [texto, setTexto] = useState('');
+export function CajaBusqueda({
+  alBuscar,
+  inicial = '',
+}: {
+  alBuscar: (texto: string) => void;
+  inicial?: string;
+}) {
+  const [texto, setTexto] = useState(inicial);
   const enviar = (e: FormEvent) => {
     e.preventDefault();
     alBuscar(texto);
@@ -158,7 +164,10 @@ export function VendidoPor({
       ) : falla instanceof ErrorApi && falla.estado === 404 ? (
         <span>Vendedor sin perfil público</span>
       ) : (
-        <Mensaje error={falla && 'No se pudo cargar el vendedor'} cargando={!falla} />
+        <Mensaje
+          error={falla && 'Información del vendedor no disponible por ahora'}
+          cargando={!falla}
+        />
       )}
     </div>
   );

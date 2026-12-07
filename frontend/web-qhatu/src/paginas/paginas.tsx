@@ -9,7 +9,13 @@ import {
 } from '../componentes/componentes';
 import { NavegacionDegradada } from '../componentes/navegacion-categorias';
 import { useConsulta } from '../hooks/useConsulta';
-import { api, ErrorApi, type ItemCarrito, type NodoCategoria } from '../servicios/api';
+import {
+  api,
+  ErrorApi,
+  RESULTADOS_POR_PAGINA,
+  type ItemCarrito,
+  type NodoCategoria,
+} from '../servicios/api';
 
 // Búsqueda (RF-CAT-04): si la búsqueda está en modo degradado (503, ESC-CAT-01), se muestra la
 // navegación por categorías de svc-catalogo, que no depende de OpenSearch. El texto y la categoría
@@ -17,19 +23,25 @@ import { api, ErrorApi, type ItemCarrito, type NodoCategoria } from '../servicio
 export function PaginaBusqueda({
   texto,
   categoria,
+  pagina,
+  alCambiarPagina,
   alAbrir,
   alVerVendedor,
 }: {
   texto: string;
   categoria: NodoCategoria | null;
+  pagina: number;
+  alCambiarPagina: (pagina: number) => void;
   alAbrir: (id: string) => void;
   alVerVendedor: (vendedorId: string) => void;
 }) {
   const { datos, error, falla, cargando, recargar } = useConsulta(
-    () => api.buscar(texto, 'relevancia', categoria?.id),
-    [texto, categoria?.id],
+    () => api.buscar(texto, 'relevancia', categoria?.id, pagina),
+    [texto, categoria?.id, pagina],
   );
-  const degradada = falla instanceof ErrorApi && falla.estado === 503;
+  // 503 del interruptor (ESC-CAT-01) o 502/504 si svc-busqueda no responde: en ambos casos se
+  // navega por categorías, que sirve svc-catalogo
+  const degradada = falla instanceof ErrorApi && falla.noDisponible;
   return (
     <section>
       <div className="cabecera-resultados">
@@ -69,7 +81,50 @@ export function PaginaBusqueda({
           />
         ))}
       </div>
+      {datos && (
+        <Paginado
+          pagina={pagina}
+          paginas={Math.ceil(datos.total / RESULTADOS_POR_PAGINA)}
+          alCambiar={alCambiarPagina}
+        />
+      )}
     </section>
+  );
+}
+
+// Paginado de resultados (svc-busqueda devuelve páginas de 24). Cada página es una URL
+// (?pagina=2), así «Atrás» del navegador vuelve a la anterior.
+function Paginado({
+  pagina,
+  paginas,
+  alCambiar,
+}: {
+  pagina: number;
+  paginas: number;
+  alCambiar: (pagina: number) => void;
+}) {
+  if (paginas <= 1 && pagina <= 1) return null;
+  const numeros = Array.from({ length: paginas }, (_, i) => i + 1);
+  return (
+    <nav className="paginado" aria-label="Páginas de resultados">
+      <button disabled={pagina <= 1} onClick={() => alCambiar(pagina - 1)}>
+        ← Anterior
+      </button>
+      {numeros.map((n) => (
+        <button
+          key={n}
+          className="chip"
+          aria-pressed={n === pagina}
+          aria-current={n === pagina ? 'page' : undefined}
+          onClick={() => alCambiar(n)}
+        >
+          {n}
+        </button>
+      ))}
+      <button disabled={pagina >= paginas} onClick={() => alCambiar(pagina + 1)}>
+        Siguiente →
+      </button>
+    </nav>
   );
 }
 

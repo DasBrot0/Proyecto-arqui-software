@@ -931,3 +931,17 @@ input:focus-visible {
     transform: none;
   }
 }
+
+/* Paginado de resultados: páginas de 24 de svc-busqueda (?pagina=N en la URL) */
+.paginado {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin: 28px 0 8px;
+}
+
+.paginado .chip {
+  min-width: 40px;
+}

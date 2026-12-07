@@ -38,15 +38,14 @@ export function NavegacionDegradada({
 // Barra de categorías bajo el encabezado. El árbol lo sirve svc-catalogo (no OpenSearch), así que
 // sigue visible aunque la búsqueda esté en modo degradado. Las hijas van después de su padre.
 export function BarraCategorias({
+  categorias,
   seleccionada,
   alElegir,
 }: {
+  categorias: NodoCategoria[];
   seleccionada: string | null;
   alElegir: (c: NodoCategoria | null) => void;
 }) {
-  const { datos } = useConsulta(() => api.categorias(), []);
-  const aplanar = (nodos: NodoCategoria[]): NodoCategoria[] =>
-    nodos.flatMap((n) => [n, ...aplanar(n.hijas)]);
   return (
     <nav className="barra-categorias" aria-label="Categorías">
       <div className="contenedor chips">
@@ -57,7 +56,7 @@ export function BarraCategorias({
         >
           Todo
         </button>
-        {aplanar(datos?.categorias ?? []).map((c) => (
+        {aplanar(categorias).map((c) => (
           <button
             key={c.id}
             className="chip"
@@ -70,6 +69,14 @@ export function BarraCategorias({
       </div>
     </nav>
   );
+}
+
+const aplanar = (nodos: NodoCategoria[]): NodoCategoria[] =>
+  nodos.flatMap((n) => [n, ...aplanar(n.hijas)]);
+
+// Nodo del árbol con ese id (la URL solo guarda el id de la categoría elegida)
+export function buscarCategoria(nodos: NodoCategoria[], id: string): NodoCategoria | undefined {
+  return aplanar(nodos).find((n) => n.id === id);
 }
 
 export function ArbolCategorias({
