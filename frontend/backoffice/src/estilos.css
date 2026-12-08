@@ -1,0 +1,180 @@
+.app {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 16px;
+  color: #1c1917;
+  font-family: system-ui, sans-serif;
+}
+
+.pestanas {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid #e7e1d9;
+}
+
+.pestanas button {
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: #57534e;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pestanas button.activa {
+  border-bottom-color: #c2410c;
+  color: #1c1917;
+  font-weight: 600;
+}
+
+.ayuda {
+  max-width: 760px;
+  color: #57534e;
+}
+
+table {
+  width: 100%;
+  margin: 12px 0 20px;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+th,
+td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #e7e1d9;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  color: #57534e;
+  font-weight: 600;
+}
+
+.mono,
+code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+}
+
+.tarjetas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.tarjeta {
+  display: flex;
+  min-width: 150px;
+  flex-direction: column;
+  padding: 12px 16px;
+  border: 1px solid #e7e1d9;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.tarjeta strong {
+  font-size: 1.6rem;
+}
+
+.tarjeta span {
+  color: #57534e;
+  font-size: 0.85rem;
+}
+
+.tarjeta--ok {
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+
+.tarjeta--mal {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.tarjeta--aviso {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+.ok {
+  color: #15803d;
+  font-weight: 600;
+}
+
+.mal,
+.error {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.nota {
+  color: #57534e;
+  font-size: 0.8rem;
+}
+
+.insignia {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f5f5f4;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.insignia--confirmado {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.insignia--rechazado,
+.insignia--cancelado,
+.insignia--revision_manual {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.insignia--procesando,
+.insignia--en_verificacion {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.simulador {
+  margin: 16px 0 24px;
+  padding: 16px;
+  border: 1px solid #e7e1d9;
+  border-radius: 10px;
+  background: #faf7f2;
+}
+
+.simulador h3 {
+  margin-top: 0;
+}
+
+.botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.botones button {
+  padding: 8px 14px;
+  border: 1px solid #b91c1c;
+  border-radius: 8px;
+  background: #fff;
+  color: #b91c1c;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.botones button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

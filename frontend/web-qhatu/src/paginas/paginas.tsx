@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
+import { EstadoDelPago, esFinal } from '../componentes/estado-pago';
 import {
   formatearPrecio,
   Mensaje,
@@ -13,6 +14,7 @@ import {
   api,
   ErrorApi,
   RESULTADOS_POR_PAGINA,
+  type EstadoPago,
   type ItemCarrito,
   type NodoCategoria,
 } from '../servicios/api';
@@ -241,11 +243,22 @@ function ProductosSimilares({
 export function PaginaCarrito() {
   const { datos, error, cargando, recargar } = useConsulta(() => api.carrito(), []);
   const [resultado, setResultado] = useState<string | null>(null);
-  const [clave] = useState(() => crypto.randomUUID());
+  const [clave, setClave] = useState(() => crypto.randomUUID());
+  const [pago, setPago] = useState<{ enviadoEn: number; pedidoId: string | null } | null>(null);
+  const [estadoPago, setEstadoPago] = useState<EstadoPago | 'enviando' | null>(null);
+  const pagoEnCurso = pago !== null && (estadoPago === null || !esFinal(estadoPago));
+  const alCambiarEstado = useCallback((e: EstadoPago | 'enviando') => {
+    setEstadoPago(e);
+    if (esFinal(e)) setClave(crypto.randomUUID());
+  }, []);
 
   const pagar = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (pagoEnCurso) return;
     const form = new FormData(e.currentTarget);
+    setResultado(null);
+    setEstadoPago('enviando');
+    setPago({ enviadoEn: performance.now(), pedidoId: null });
     try {
       const r = await api.checkout(
         {
@@ -257,15 +270,24 @@ export function PaginaCarrito() {
         },
         clave,
       );
-      setResultado(`Pedido ${r.pedido.pedidoId} en estado ${r.pedido.estado}`);
+      setPago((p) => (p ? { ...p, pedidoId: r.pedido.pedidoId } : p));
       recargar();
     } catch (err) {
+      setPago(null);
+      setEstadoPago(null);
       setResultado(
         err instanceof ErrorApi && err.estado === 409
           ? `El precio o el stock cambió: ${err.message}`
           : (err as Error).message,
       );
     }
+  };
+
+  const reintentar = () => {
+    setPago(null);
+    setEstadoPago(null);
+    setClave(crypto.randomUUID());
+    recargar();
   };
 
   // Solo para mostrar: el monto que se cobra lo calcula svc-pedidos en el checkout
@@ -277,8 +299,17 @@ export function PaginaCarrito() {
   return (
     <section>
       <h1>Carrito</h1>
+      {pago && (
+        <EstadoDelPago
+          key={pago.enviadoEn}
+          pedidoId={pago.pedidoId}
+          enviadoEn={pago.enviadoEn}
+          alCambiar={alCambiarEstado}
+          alReintentar={reintentar}
+        />
+      )}
       <Mensaje error={error} cargando={cargando} />
-      {datos && datos.items.length === 0 && (
+      {datos && datos.items.length === 0 && !pago && (
         <p className="vacio">Tu carrito está vacío. Busca un producto y agrégalo desde su ficha.</p>
       )}
       {datos && datos.items.length > 0 && (
@@ -320,8 +351,13 @@ export function PaginaCarrito() {
                 Correo
                 <input name="correo" type="email" placeholder="tu@correo.com" required />
               </label>
-              <button type="submit" className="boton-primario boton-grande">
-                Pagar con pago protegido
+              <button
+                type="submit"
+                className="boton-primario boton-grande"
+                disabled={pagoEnCurso}
+                title={pagoEnCurso ? 'Tu pago está en curso: no vuelvas a pagar' : undefined}
+              >
+                {pagoEnCurso ? 'Pago en curso…' : 'Pagar con pago protegido'}
               </button>
             </form>
           </aside>

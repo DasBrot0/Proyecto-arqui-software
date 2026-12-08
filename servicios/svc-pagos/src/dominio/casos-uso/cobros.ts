@@ -170,6 +170,9 @@ export class IniciarCobro {
       actualizadoEn: ahora,
       confirmadoEn: null,
       revisionManualDesde: null,
+      cargosEnviados: 0,
+      consultasEstado: 0,
+      sinRespuestaEn: null,
     };
     try {
       await this.uow.ejecutar(async (tx) => {
@@ -199,6 +202,7 @@ export class IniciarCobro {
   // pendiente sin referencia: no se sabe si hubo cargo y lo resuelve la consulta de estado.
   private async registrarEnPasarela(cobro: Cobro): Promise<void> {
     try {
+      await this.uow.ejecutar((tx) => tx.cobros.sumarCargoEnviado(cobro.id));
       const r = await conTiempoLimite(
         this.pasarela.crearCobro({
           cobroId: cobro.id,
@@ -220,6 +224,9 @@ export class IniciarCobro {
         await tx.cobros.actualizar(actual);
       });
     } catch (err) {
+      await this.uow
+        .ejecutar((tx) => tx.cobros.marcarSinRespuesta(cobro.id, this.reloj()))
+        .catch(() => undefined);
       this.observador?.sinRespuesta(cobro, String(err));
     }
   }
@@ -269,6 +276,16 @@ export class ConfirmarPago {
     const r = await this.pasarela.verificarWebhook(notificacion);
     if (!r.valida) {
       if (r.motivo === 'formato') throw new SolicitudInvalidaError('Cuerpo del webhook inválido');
+      await this.uow
+        .ejecutar((tx) =>
+          tx.webhooksRechazados.registrar({
+            motivo: r.motivo as 'firma_invalida' | 'fuera_de_ventana',
+            origen: notificacion.origen?.slice(0, 64) ?? null,
+            referenciaDeclarada: r.referencia?.slice(0, 120) ?? null,
+            recibidoEn: notificacion.ahora,
+          }),
+        )
+        .catch(() => undefined);
       throw new FirmaInvalidaError(r.motivo);
     }
     return this.desdePasarela(r.referencia);
@@ -285,6 +302,7 @@ export class ConfirmarPago {
   // volver a pagar. Con referencia, «inexistente» significa que el comprador aún no paga.
   async resolver(cobro: Cobro): Promise<EstadoCobro> {
     if (cobro.estado !== 'pendiente') return cobro.estado;
+    await this.uow.ejecutar((tx) => tx.cobros.sumarConsultaEstado(cobro.id));
     const resultado = await this.pasarela.consultarEstado({
       referencia: cobro.referenciaPasarela,
       pedidoId: cobro.pedidoId,

@@ -5,6 +5,7 @@ import type {
   Comprobante,
   EstadoCompensacion,
   Retencion,
+  WebhookRechazado,
 } from '../../../dominio/modelo';
 import type { Transaccion, UnidadDeTrabajo } from '../../../dominio/puertos';
 import type { ValidadorEventos } from '../mensajeria/validador-eventos';
@@ -36,6 +37,19 @@ function aCobro(f: Fila): Cobro {
     actualizadoEn: fecha(f.actualizado_en) as Date,
     confirmadoEn: fecha(f.confirmado_en),
     revisionManualDesde: fecha(f.revision_manual_desde),
+    cargosEnviados: num(f.cargos_enviados ?? 0),
+    consultasEstado: num(f.consultas_estado ?? 0),
+    sinRespuestaEn: fecha(f.sin_respuesta_en),
+  };
+}
+
+function aWebhookRechazado(f: Fila): WebhookRechazado {
+  return {
+    id: num(f.id),
+    motivo: f.motivo as WebhookRechazado['motivo'],
+    origen: (f.origen as string) ?? null,
+    referenciaDeclarada: (f.referencia_declarada as string) ?? null,
+    recibidoEn: fecha(f.recibido_en) as Date,
   };
 }
 
@@ -165,6 +179,53 @@ export function crearTransaccionPg(c: PoolClient, validador?: ValidadorEventos):
           [desde, hasta],
           aCobro,
         ),
+      buscarPorPedido: (pedidoId) =>
+        una(
+          'SELECT * FROM cobros WHERE pedido_id = $1 ORDER BY creado_en DESC LIMIT 1',
+          [pedidoId],
+          aCobro,
+        ),
+      recientes: (limite) =>
+        varias('SELECT * FROM cobros ORDER BY creado_en DESC LIMIT $1', [limite], aCobro),
+      sumarCargoEnviado: async (id) => {
+        await c.query('UPDATE cobros SET cargos_enviados = cargos_enviados + 1 WHERE id = $1', [
+          id,
+        ]);
+      },
+      sumarConsultaEstado: async (id) => {
+        await c.query('UPDATE cobros SET consultas_estado = consultas_estado + 1 WHERE id = $1', [
+          id,
+        ]);
+      },
+      marcarSinRespuesta: async (id, ahora) => {
+        await c.query(
+          'UPDATE cobros SET sin_respuesta_en = COALESCE(sin_respuesta_en, $2) WHERE id = $1',
+          [id, ahora],
+        );
+      },
+    },
+    webhooksRechazados: {
+      registrar: async (w) => {
+        await c.query(
+          `INSERT INTO webhooks_rechazados (motivo, origen, referencia_declarada, recibido_en)
+           VALUES ($1, $2, $3, $4)`,
+          [w.motivo, w.origen, w.referenciaDeclarada, w.recibidoEn],
+        );
+      },
+      recientes: (limite) =>
+        varias(
+          'SELECT * FROM webhooks_rechazados ORDER BY recibido_en DESC, id DESC LIMIT $1',
+          [limite],
+          aWebhookRechazado,
+        ),
+      totalesPorMotivo: async () => {
+        const { rows } = await c.query(
+          'SELECT motivo, count(*) AS total FROM webhooks_rechazados GROUP BY motivo',
+        );
+        const totales = { firma_invalida: 0, fuera_de_ventana: 0 };
+        for (const f of rows) totales[f.motivo as keyof typeof totales] = num(f.total);
+        return totales;
+      },
     },
     retenciones: {
       crear: async (r) => {

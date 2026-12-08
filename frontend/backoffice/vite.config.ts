@@ -7,6 +7,8 @@ export default defineConfig({
   server: {
     proxy: {
       '/v1/disputas': 'http://localhost:3006',
+      '/v1/operaciones': 'http://localhost:3005',
+      '/v1/webhooks/pasarela': 'http://localhost:3005',
     },
   },
 });

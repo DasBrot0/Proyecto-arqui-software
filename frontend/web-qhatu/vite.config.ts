@@ -19,6 +19,7 @@ export default defineConfig({
         headers: { 'X-Rol': 'vendedor' },
       },
       '/v1/asistente': 'http://localhost:3008',
+      '/v1/pagos': 'http://localhost:3005',
       // Perfil público del vendedor y reseñas, solo lectura como en nginx (web-qhatu.conf):
       // otro método o la lista de observados del analista responden 404
       '/v1/vendedores': {
