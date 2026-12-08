@@ -66,6 +66,7 @@ const SERVICIOS: [prefijo: string, mensaje: string][] = [
   ['/v1/vendedor/subpedidos', 'Tus subpedidos no están disponibles en este momento'],
   ['/v1/vendedores', 'La información del vendedor no está disponible en este momento'],
   ['/v1/asistente', 'El asistente no está disponible en este momento'],
+  ['/v1/pagos', 'No pudimos consultar el estado de tu pago en este momento'],
 ];
 
 function mensajeNoDisponible(ruta: string): string {
@@ -201,6 +202,18 @@ function perfilVendedor(id: string): Promise<PerfilVendedor> {
   return promesa;
 }
 
+export type EstadoPago =
+  'procesando' | 'en_verificacion' | 'revision_manual' | 'confirmado' | 'rechazado' | 'cancelado';
+
+export interface PagoDelPedido {
+  pedidoId: string;
+  cobroId: string;
+  estado: EstadoPago;
+  monto: string;
+  motivoRechazo: string | null;
+  actualizadoEn: string;
+}
+
 // Aviso en vivo: tipo = nombre del evento de dominio
 export interface MensajeTiempoReal {
   tipo: string;
@@ -270,4 +283,6 @@ export const api = {
         body: JSON.stringify(datos),
       },
     ),
+  estadoPago: (pedidoId: string) =>
+    pedir<PagoDelPedido>(`/v1/pagos/pedidos/${encodeURIComponent(pedidoId)}/estado`),
 };

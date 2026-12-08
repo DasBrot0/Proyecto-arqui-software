@@ -24,6 +24,19 @@ export interface Cobro {
   // Sigue pendiente pasado el tiempo máximo de verificación (5 min): alerta y revisión manual;
   // la verificación automática ya no lo consulta y lo cierra la conciliación (ADR-TAC-PAG-01).
   revisionManualDesde: Date | null;
+  cargosEnviados: number;
+  consultasEstado: number;
+  sinRespuestaEn: Date | null;
+}
+
+export type MotivoRechazoWebhook = 'firma_invalida' | 'fuera_de_ventana';
+
+export interface WebhookRechazado {
+  id?: number;
+  motivo: MotivoRechazoWebhook;
+  origen: string | null;
+  referenciaDeclarada: string | null;
+  recibidoEn: Date;
 }
 
 // Retención del monto de cada subpedido (custodia del pago protegido, RF-PAG-04)

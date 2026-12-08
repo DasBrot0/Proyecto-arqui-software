@@ -102,23 +102,25 @@ export class PasarelaSimulada implements PasarelaPagos {
 
   // Cuerpo `{ "referencia": "..." }`; firma `x-signature` sobre id = referencia (ESC-PAG-06).
   async verificarWebhook(n: NotificacionWebhook): Promise<ResultadoWebhook> {
-    if (!n.cabeceras['x-signature']) return { valida: false, motivo: 'firma_invalida' };
     let referencia: unknown;
     try {
       referencia = (JSON.parse(n.cuerpo.toString('utf8')) as { referencia?: unknown })?.referencia;
     } catch {
-      return { valida: false, motivo: 'formato' };
+      referencia = undefined;
     }
-    if (typeof referencia !== 'string' || referencia === '') {
-      return { valida: false, motivo: 'formato' };
+    const declarada = typeof referencia === 'string' && referencia !== '' ? referencia : undefined;
+    if (!n.cabeceras['x-signature']) {
+      return { valida: false, motivo: 'firma_invalida', referencia: declarada };
     }
-    return verificarXSignature({
-      id: referencia,
+    if (!declarada) return { valida: false, motivo: 'formato' };
+    const r = verificarXSignature({
+      id: declarada,
       cabeceraFirma: n.cabeceras['x-signature'],
       requestId: n.cabeceras['x-request-id'],
       secreto: this.opciones.secretoWebhook ?? '',
       ahora: n.ahora,
     });
+    return r.valida ? r : { ...r, referencia: declarada };
   }
 
   async obtenerReporte(desde: Date, hasta: Date): Promise<ResultadoReporte[]> {

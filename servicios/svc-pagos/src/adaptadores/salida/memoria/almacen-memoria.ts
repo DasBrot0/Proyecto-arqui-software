@@ -8,6 +8,7 @@ import type {
   Conciliacion,
   Liquidacion,
   Retencion,
+  WebhookRechazado,
 } from '../../../dominio/modelo';
 import type { SaldoVendedor, Transaccion, UnidadDeTrabajo } from '../../../dominio/puertos';
 import type { ValidadorEventos } from '../mensajeria/validador-eventos';
@@ -21,6 +22,7 @@ interface Estado {
   comprobantes: Map<string, Comprobante>;
   conciliaciones: Conciliacion[];
   comisiones: { categoria: string; tasa: number; vigenteDesde: Date }[];
+  webhooksRechazados: WebhookRechazado[];
   outbox: EventoDominio[];
   procesados: Set<string>;
 }
@@ -39,6 +41,7 @@ export class AlmacenPagosMemoria implements UnidadDeTrabajo {
     comprobantes: new Map(),
     conciliaciones: [],
     comisiones: [],
+    webhooksRechazados: [],
     outbox: [],
     procesados: new Set(),
   };
@@ -99,7 +102,42 @@ export class AlmacenPagosMemoria implements UnidadDeTrabajo {
           }
           e().cobros.set(c.id, copia(c));
         },
-        actualizar: async (c) => void e().cobros.set(c.id, copia(c)),
+        actualizar: async (c) => {
+          const previo = e().cobros.get(c.id);
+          e().cobros.set(
+            c.id,
+            copia({
+              ...c,
+              cargosEnviados: previo?.cargosEnviados ?? c.cargosEnviados,
+              consultasEstado: previo?.consultasEstado ?? c.consultasEstado,
+              sinRespuestaEn: previo?.sinRespuestaEn ?? c.sinRespuestaEn,
+            }),
+          );
+        },
+        buscarPorPedido: async (pedidoId) =>
+          copia(
+            [...e().cobros.values()]
+              .filter((c) => c.pedidoId === pedidoId)
+              .sort((a, b) => b.creadoEn.getTime() - a.creadoEn.getTime())[0] ?? null,
+          ),
+        recientes: async (limite) =>
+          copia(
+            [...e().cobros.values()]
+              .sort((a, b) => b.creadoEn.getTime() - a.creadoEn.getTime())
+              .slice(0, limite),
+          ),
+        sumarCargoEnviado: async (id) => {
+          const c = e().cobros.get(id);
+          if (c) c.cargosEnviados++;
+        },
+        sumarConsultaEstado: async (id) => {
+          const c = e().cobros.get(id);
+          if (c) c.consultasEstado++;
+        },
+        marcarSinRespuesta: async (id, ahora) => {
+          const c = e().cobros.get(id);
+          if (c) c.sinRespuestaEn ??= ahora;
+        },
         pendientes: async (antesDe, limite) =>
           copia(
             [...e().cobros.values()]
@@ -216,6 +254,18 @@ export class AlmacenPagosMemoria implements UnidadDeTrabajo {
           e()
             .comisiones.filter((c) => c.categoria === categoria && c.vigenteDesde <= fecha)
             .sort((a, b) => b.vigenteDesde.getTime() - a.vigenteDesde.getTime())[0]?.tasa ?? null,
+      },
+      webhooksRechazados: {
+        registrar: async (w) => {
+          const lista = e().webhooksRechazados;
+          lista.push(copia({ ...w, id: lista.length + 1 }));
+        },
+        recientes: async (limite) => copia([...e().webhooksRechazados].reverse().slice(0, limite)),
+        totalesPorMotivo: async () => {
+          const totales = { firma_invalida: 0, fuera_de_ventana: 0 };
+          for (const w of e().webhooksRechazados) totales[w.motivo]++;
+          return totales;
+        },
       },
       outbox: {
         agregar: async (evento) => {

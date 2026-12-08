@@ -1,8 +1,11 @@
 import express, { type ErrorRequestHandler } from 'express';
 import { rutasCobros } from './api/cobros';
+import { rutasEstadoPago } from './api/estado-pago';
+import { rutasOperaciones } from './api/operaciones';
 import { rutasWebhooks } from './api/webhooks';
 import type { ConfirmarPago, IniciarCobro } from './dominio/casos-uso/cobros';
 import {
+  AccesoDenegadoError,
   ConflictoError,
   FirmaInvalidaError,
   NoEncontradoError,
@@ -30,6 +33,8 @@ export function crearApp(deps: DependenciasApp) {
   app.use('/v1/webhooks', rutasWebhooks(deps.confirmarPago));
   app.use(express.json());
   app.use('/v1', rutasCobros(deps.iniciarCobro, deps.uow));
+  app.use('/v1', rutasEstadoPago(deps.uow));
+  app.use('/v1', rutasOperaciones(deps.uow));
 
   const manejarErrores: ErrorRequestHandler = (err, req, res, _next) => {
     if (err instanceof SolicitudInvalidaError || err?.type === 'entity.parse.failed') {
@@ -38,6 +43,10 @@ export function crearApp(deps: DependenciasApp) {
     }
     if (err instanceof FirmaInvalidaError) {
       res.status(401).json({ error: 'Firma inválida', motivo: err.message });
+      return;
+    }
+    if (err instanceof AccesoDenegadoError) {
+      res.status(403).json({ error: err.message });
       return;
     }
     if (err instanceof NoEncontradoError) {

@@ -8,7 +8,9 @@ import type {
   DetalleLiquidacion,
   EstadoCompensacion,
   Liquidacion,
+  MotivoRechazoWebhook,
   Retencion,
+  WebhookRechazado,
 } from './modelo';
 
 // Puertos de salida del dominio de Pagos. Los implementan los adaptadores (PostgreSQL, memoria,
@@ -22,6 +24,17 @@ export interface RepositorioCobros {
   actualizar(cobro: Cobro): Promise<void>;
   pendientes(creadosAntesDe: Date, limite: number): Promise<Cobro[]>;
   confirmadosEntre(desde: Date, hasta: Date): Promise<Cobro[]>;
+  buscarPorPedido(pedidoId: string): Promise<Cobro | null>;
+  recientes(limite: number): Promise<Cobro[]>;
+  sumarCargoEnviado(cobroId: string): Promise<void>;
+  sumarConsultaEstado(cobroId: string): Promise<void>;
+  marcarSinRespuesta(cobroId: string, ahora: Date): Promise<void>;
+}
+
+export interface RepositorioWebhooksRechazados {
+  registrar(rechazo: WebhookRechazado): Promise<void>;
+  recientes(limite: number): Promise<WebhookRechazado[]>;
+  totalesPorMotivo(): Promise<Record<MotivoRechazoWebhook, number>>;
 }
 
 export interface RepositorioRetenciones {
@@ -88,6 +101,7 @@ export interface Transaccion {
   comprobantes: RepositorioComprobantes;
   conciliaciones: RepositorioConciliaciones;
   comisiones: RepositorioComisiones;
+  webhooksRechazados: RepositorioWebhooksRechazados;
   outbox: Outbox;
   eventos: RegistroEventosProcesados;
 }
@@ -126,12 +140,14 @@ export interface NotificacionWebhook {
   cabeceras: Record<string, string | undefined>;
   cuerpo: Buffer;
   ahora: Date;
+  origen?: string;
 }
 
 export type MotivoWebhookInvalido = 'firma_invalida' | 'fuera_de_ventana' | 'formato';
 
 export type ResultadoWebhook =
-  { valida: true; referencia: string } | { valida: false; motivo: MotivoWebhookInvalido };
+  | { valida: true; referencia: string }
+  | { valida: false; motivo: MotivoWebhookInvalido; referencia?: string };
 
 // Capa anticorrupción hacia la pasarela (ADR-PAG-01, ADR-TAC-PAG-11): cobrar, consultar,
 // reembolsar, verificar webhook y descargar el reporte. El vocabulario del proveedor (formato del
