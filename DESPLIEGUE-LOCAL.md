@@ -200,7 +200,7 @@ Sin orquestador: `EntregaConfirmada` habilita la disputa, abrirla publica `Dispu
 3. Resolver en el back-office (http://localhost:8081, «a favor del comprador») o con `POST /v1/disputas/<id>/resolucion` y cabeceras `X-Rol: analista`.
 4. Observar: el vendedor y el comprador reciben `DisputaAbierta`/`DisputaResuelta` por WebSocket; Pedidos pasa el subpedido a `en_disputa` y luego a `reembolsado`; Notificaciones envía los avisos.
 
-### 7.5 Módulo 5 — Pagos (`svc-pagos`, `pagos-procesos`): ESC-PAG-01, ESC-PAG-06, ESC-PAG-10 (+ Compensating Transaction) y ESC-PAG-04
+### 7.5 Módulo 5(Sevillano) — Pagos (`svc-pagos`, `pagos-procesos`): ESC-PAG-01, ESC-PAG-06, ESC-PAG-10 (+ Compensating Transaction) y ESC-PAG-04
 
 Escenarios del módulo que se presentan en local. El resto (ESC-PAG-02, 03, 05, 07, 08, 09, 11, 12, 13) se declara como mejora o como no medible en local. Secreto del webhook en local: `solo-desarrollo-webhook` (en AWS viene de Secrets Manager). `svc-pagos` está en el scrape de Prometheus (`job="servicios-qhatu"`, target `svc-pagos:3000`, perfil `observabilidad`).
 
