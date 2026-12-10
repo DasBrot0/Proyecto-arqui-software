@@ -160,7 +160,10 @@ function transaccion(c: Ejecutor, validador?: ValidadorEventos): Transaccion {
         // Solo tiene efecto dentro de una transacción: el caso de uso la llama con uow.ejecutar.
         // Si PostgreSQL tarda más, cancela la consulta en el servidor (no solo deja de esperarla).
         await c.query('SET TRANSACTION READ ONLY');
-        await c.query(`SET LOCAL statement_timeout = ${TIMEOUT_BUSQUEDA_BASICA_MS}`);
+        // set_config(..., true) equivale a SET LOCAL y admite el valor como parámetro
+        await c.query("SELECT set_config('statement_timeout', $1, true)", [
+          `${TIMEOUT_BUSQUEDA_BASICA_MS}ms`,
+        ]);
         const { rows } = await c.query<FilaProducto & { total: string }>(sql, params);
         return { total: Number(rows[0]?.total ?? 0), productos: rows.map(aProducto) };
       },

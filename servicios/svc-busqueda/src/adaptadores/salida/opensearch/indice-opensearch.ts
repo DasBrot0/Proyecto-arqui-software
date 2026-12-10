@@ -58,27 +58,23 @@ export const VERSION_MAPEO = 2;
 // - es_autocompletar: solo minúsculas y sin tildes, para el autocompletado y «¿Quisiste decir…?».
 // Las palabras vacías se quitan antes de plegar las tildes porque la lista `_spanish_` las tiene
 // con tilde («más», «él»).
+// Todos separan las palabras con el tokenizador `standard` de Lucene (espacios y puntuación).
+const SEPARADOR_PALABRAS = 'standard';
+const analizador = (filter: string[]) => ({
+  type: 'custom',
+  tokenizer: SEPARADOR_PALABRAS,
+  filter,
+});
+
 const ANALISIS = {
   filter: {
     es_vacias: { type: 'stop', stopwords: '_spanish_' },
     es_raiz: { type: 'stemmer', language: 'light_spanish' },
   },
   analyzer: {
-    es_qhatu: {
-      type: 'custom',
-      tokenizer: 'standard',
-      filter: ['lowercase', 'es_vacias', 'asciifolding', 'es_raiz'],
-    },
-    es_plegado: {
-      type: 'custom',
-      tokenizer: 'standard',
-      filter: ['lowercase', 'es_vacias', 'asciifolding'],
-    },
-    es_autocompletar: {
-      type: 'custom',
-      tokenizer: 'standard',
-      filter: ['lowercase', 'asciifolding'],
-    },
+    es_qhatu: analizador(['lowercase', 'es_vacias', 'asciifolding', 'es_raiz']),
+    es_plegado: analizador(['lowercase', 'es_vacias', 'asciifolding']),
+    es_autocompletar: analizador(['lowercase', 'asciifolding']),
   },
 };
 
