@@ -343,7 +343,9 @@ const acciones = {
   },
   circuito: async () => {
     await comprobarSimulados();
+    // El correo de prueba es ficticio; esta cadena no contiene credenciales en una URI.
     const codigo =
+      // nosemgrep: generic.secrets.security.detected-username-and-password-in-uri.detected-username-and-password-in-uri
       "(async()=>{const resultados=[];for(let i=0;i<7;i++){const r=await fetch('http://localhost:9100/v1/mensajes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({canal:'correo',destinatario:'demo@example.invalid',plantilla:'pago_confirmado',datos:{},idempotencyKey:'expo-'+Date.now()+i})});resultados.push({http:r.status,respuesta:await r.json()});}console.log(JSON.stringify({resultados,salud:await(await fetch('http://localhost:9100/salud')).json()}))})().catch(e=>{console.error(e);process.exitCode=1})";
     return JSON.parse(await docker(['exec', '-T', 'svc-notificaciones', 'node', '-e', codigo]));
   },
