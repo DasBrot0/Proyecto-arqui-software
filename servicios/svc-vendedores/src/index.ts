@@ -64,7 +64,7 @@ async function main() {
       .catch((err) => log('error', 'Falló la verificación de identidad', { error: String(err) }));
   }, config.intervaloVerificacionMs);
 
-  crearApp({ vendedores, resenas, disputas }).listen(config.puerto, () => {
+  crearApp({ vendedores, resenas, disputas, auditoria: uow }).listen(config.puerto, () => {
     log('info', `svc-vendedores escuchando en el puerto ${config.puerto}`);
   });
 }
