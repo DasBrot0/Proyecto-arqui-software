@@ -97,6 +97,8 @@ export default function App() {
               categoria={categoria}
               pagina={busqueda.pagina}
               alCambiarPagina={(pagina) => navegar({ ...busqueda, pagina })}
+              // «¿Quisiste decir…?»: busca el texto corregido en la misma categoría
+              alBuscar={(q) => buscar({ ...busqueda, q, pagina: 1 })}
               alAbrir={abrir}
               alVerVendedor={verVendedor}
             />

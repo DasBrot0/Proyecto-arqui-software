@@ -179,8 +179,11 @@ services:
       OPENSEARCH_URL: http://opensearch:9200
       CATALOGO_URL: http://svc-catalogo:3000
       GENERADOR_EMBEDDINGS: simulado # bedrock en AWS (Titan Text Embeddings v2)
+      # Copia de los resultados para la degradación en cascada (ESC-CAT-01, docs/busqueda)
+      REDIS_URL: redis://redis:6379
     depends_on:
       rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
       opensearch: { condition: service_healthy }
       svc-catalogo: { condition: service_healthy }
     ports:

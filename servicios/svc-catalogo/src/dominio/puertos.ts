@@ -1,3 +1,4 @@
+import type { FiltroBusquedaBasica } from './busqueda-basica';
 import type { Categoria, ProductoCatalogo, ReglaModeracion } from './catalogo';
 import type { Outbox, RegistroEventosProcesados } from './eventos';
 
@@ -15,6 +16,12 @@ export interface RepositorioProductos {
     pagina: number,
     tamano: number,
   ): Promise<ProductoCatalogo[]>;
+  // Búsqueda básica de respaldo (ESC-CAT-01, cascada): solo productos visibles que contienen todas
+  // las palabras en el título o la descripción. En PostgreSQL usa el índice de trigramas
+  // (004_busqueda_basica.sql) y corta a los 1.5 s.
+  buscarTexto(
+    filtro: FiltroBusquedaBasica,
+  ): Promise<{ total: number; productos: ProductoCatalogo[] }>;
   guardar(producto: ProductoCatalogo): Promise<void>;
   // Descuento atómico sin dejar el stock negativo; devuelve lo que realmente se descontó
   descontarStock(

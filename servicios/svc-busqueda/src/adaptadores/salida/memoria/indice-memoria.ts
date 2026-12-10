@@ -9,23 +9,60 @@ import { similitudCoseno } from '../../../dominio/embeddings';
 import type { DocumentoCatalogo, FuenteCatalogo, IndiceProductos } from '../../../dominio/puertos';
 
 const normalizar = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const tokens = (t: string) =>
+  normalizar(t)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+// Distancia de edición (Levenshtein) entre dos palabras
+function distancia(a: string, b: string): number {
+  let previa = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const fila = [i];
+    for (let j = 1; j <= b.length; j++) {
+      fila[j] = Math.min(
+        previa[j] + 1,
+        fila[j - 1] + 1,
+        previa[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    previa = fila;
+  }
+  return previa[b.length];
+}
+
+// Como fuzziness AUTO con prefix_length 1 de OpenSearch: 0 cambios en palabras de 1 o 2 letras,
+// 1 en las de 3 a 5 y 2 en las más largas; la primera letra debe coincidir.
+const erroresPermitidos = (p: string) => (p.length < 3 ? 0 : p.length <= 5 ? 1 : 2);
+const parecida = (p: string, t: string) =>
+  t[0] === p[0] && Math.abs(t.length - p.length) <= 2 && distancia(p, t) <= erroresPermitidos(p);
 
 // Índice en memoria con la misma semántica que el adaptador de OpenSearch (pruebas y demo).
+// Búsqueda tolerante simplificada: cada palabra coincide si aparece (también como parte de otra,
+// así se completan palabras incompletas) o si hay una palabra parecida; las exactas van primero.
 export class IndiceMemoria implements IndiceProductos {
   readonly documentos = new Map<string, DocumentoProducto>();
   // Versión más alta vista por producto (incluye borrados), como la versión externa de OpenSearch
   private readonly versiones = new Map<string, number>();
 
   async buscar(c: ConsultaBusqueda): Promise<ResultadoBusqueda> {
-    const palabras = normalizar(c.texto).split(/\s+/).filter(Boolean);
+    const palabras = tokens(c.texto);
     // Híbrida: coincide por palabras o por coseno del embedding (umbral 0.2), como el bool should
     // de OpenSearch; los filtros se aplican igual a ambos caminos.
     const porVector = (d: DocumentoProducto) =>
       c.modo === 'hibrido' && c.vector && d.embedding ? similitudCoseno(c.vector, d.embedding) : 0;
-    const filtrados = [...this.documentos.values()].filter((d) => {
+    const exactas = (d: DocumentoProducto) => {
       const texto = normalizar(`${d.titulo} ${d.descripcion}`);
+      return palabras.filter((p) => texto.includes(p)).length;
+    };
+    const coincide = (d: DocumentoProducto) => {
+      const texto = normalizar(`${d.titulo} ${d.descripcion}`);
+      const suyas = tokens(texto);
+      return palabras.every((p) => texto.includes(p) || suyas.some((t) => parecida(p, t)));
+    };
+    const filtrados = [...this.documentos.values()].filter((d) => {
       return (
-        (palabras.every((p) => texto.includes(p)) || porVector(d) >= 0.2) &&
+        (coincide(d) || porVector(d) >= 0.2) &&
         (c.precioMin === undefined || d.precio >= c.precioMin) &&
         (c.precioMax === undefined || d.precio <= c.precioMax) &&
         (!c.soloConStock || d.estado === 'disponible')
@@ -40,16 +77,38 @@ export class IndiceMemoria implements IndiceProductos {
     const resultado = filtrados
       .filter((d) => !c.categoriaId || d.categoriaId === c.categoriaId)
       .sort((a, b) =>
-        c.orden === 'relevancia' ? porVector(b) - porVector(a) : ESTRATEGIAS_ORDEN[c.orden](a, b),
+        c.orden === 'relevancia'
+          ? porVector(b) - porVector(a) || exactas(b) - exactas(a)
+          : ESTRATEGIAS_ORDEN[c.orden](a, b),
       );
     const tamano = c.limite ?? TAMANO_PAGINA;
     const inicio = (c.pagina - 1) * tamano;
+    const sugerencia = this.corregir(palabras);
     return {
       total: resultado.length,
       pagina: c.pagina,
       items: resultado.slice(inicio, inicio + tamano),
       conteoPorCategoria,
+      ...(sugerencia && { sugerenciaCorreccion: sugerencia }),
     };
+  }
+
+  // «¿Quisiste decir…?»: cambia cada palabra que no está en ningún título por la más parecida que
+  // sí está. Sin cambios (o sin palabras parecidas), no propone nada.
+  private corregir(palabras: string[]): string | undefined {
+    if (!palabras.length) return undefined;
+    const vocabulario = new Set([...this.documentos.values()].flatMap((d) => tokens(d.titulo)));
+    let cambio = false;
+    const corregidas = palabras.map((p) => {
+      if (vocabulario.has(p) || p.length < 3) return p;
+      const mejor = [...vocabulario]
+        .filter((t) => parecida(p, t))
+        .sort((a, b) => distancia(p, a) - distancia(p, b))[0];
+      if (!mejor) return p;
+      cambio = true;
+      return mejor;
+    });
+    return cambio ? corregidas.join(' ') : undefined;
   }
 
   // k-NN exacto por coseno; si el producto no tiene embedding, cuenta palabras en común

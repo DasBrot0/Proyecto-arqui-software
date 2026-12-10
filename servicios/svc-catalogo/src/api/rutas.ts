@@ -3,7 +3,10 @@ import type { ProcesadorCargas } from '../dominio/casos-uso/carga-masiva';
 import type { ConsultasCatalogo } from '../dominio/casos-uso/consultas';
 import type { ComandosProductos } from '../dominio/casos-uso/productos';
 import { validarUuid } from '../dominio/casos-uso/productos';
+import { SaturadoError } from '../dominio/busqueda-basica';
+import type { BusquedaBasica } from '../dominio/casos-uso/busqueda-basica';
 import { NoEncontradoError, ProhibidoError } from '../dominio/errores';
+import { busquedasBasicas } from '../observabilidad/metricas';
 
 // El API Gateway valida el JWT de Cognito y reenvía el usuario en X-Usuario-Id y sus grupos en
 // X-Rol (decisión de implementación para el entorno local).
@@ -103,9 +106,25 @@ export function rutasCargas(procesador: ProcesadorCargas): Router {
   return router;
 }
 
-// API interna de exportación para svc-busqueda (solo red interna, no pasa por el API Gateway)
-export function rutasInternas(consultas: ConsultasCatalogo): Router {
+// API interna para svc-busqueda (solo red interna, no pasa por el API Gateway)
+export function rutasInternas(
+  consultas: ConsultasCatalogo,
+  busquedaBasica: BusquedaBasica,
+): Router {
   const router = Router();
+
+  // Búsqueda básica de respaldo (ESC-CAT-01, degradación en cascada): la usa svc-busqueda cuando
+  // OpenSearch no responde. 503 con Retry-After si ya hay demasiadas búsquedas en curso (bulkhead).
+  router.get('/busqueda-basica', async (req, res) => {
+    try {
+      res.json(await busquedaBasica.buscar(req.query as Record<string, unknown>));
+      busquedasBasicas.inc({ resultado: 'ok' });
+    } catch (err) {
+      busquedasBasicas.inc({ resultado: err instanceof SaturadoError ? 'saturada' : 'error' });
+      throw err;
+    }
+  });
+
   router.get('/productos', async (req, res) => {
     const ids =
       typeof req.query.ids === 'string'

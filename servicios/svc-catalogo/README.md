@@ -28,6 +28,7 @@ Fuente de verdad de productos, categorías, moderación, precio y stock. La mism
 | `POST /v1/precios-stock/consultas` | Precio y stock vigentes de hasta 50 productos para Pedidos ([contrato](../../contratos/apis/precios-stock.v1.yaml)), con `vendedorId`. Sin caché. |
 | `POST /v1/cargas`, `GET /v1/cargas/:id`, `POST /v1/cargas/:id/cancelacion` | Carga masiva (`{nombre, contenido}` con CSV `titulo,descripcion,precio,stock,categoriaId`), progreso y cancelación. |
 | `GET /v1/interno/productos?ids=…` o `?pagina=&tamano=` | Exportación interna para `svc-busqueda` (indexador y reconstrucción del índice). |
+| `GET /v1/interno/busqueda-basica?q=&categoria=&precioMin=&precioMax=&soloConStock=&orden=&pagina=&limite=` | Búsqueda básica de respaldo para `svc-busqueda` cuando OpenSearch no responde (ESC-CAT-01, [degradación en cascada](../../docs/busqueda/README.md)). Todas las palabras deben aparecer en el título o la descripción, sin distinguir mayúsculas ni tildes; sin tolerancia a errores de tipeo. Bulkhead de 4 búsquedas simultáneas (si está lleno, `503` con `Retry-After: 5`) y `statement_timeout` de 1.5 s. Métrica `catalogo_busqueda_basica_total{resultado}`. |
 | `GET /salud`, `GET /salud/lista`, `GET /metricas` | Health check del ALB, disponibilidad de la base y métricas Prometheus (incluye `cache_operaciones_total`). |
 
 Identidad: el API Gateway valida el JWT de Cognito y reenvía el usuario en `X-Usuario-Id` y el grupo en `X-Rol`.
@@ -39,7 +40,7 @@ Identidad: el API Gateway valida el JWT de Cognito y reenvía el usuario en `X-U
 
 ## Tablas (`migraciones/`)
 
-`categoria`, `producto` (atributos JSONB, `stock >= 0`), `movimiento_stock`, `regla_moderacion`, `carga`, `carga_fila`, `outbox`, `evento_procesado`. `002_datos_demo.sql` carga los productos de la demo. Las migraciones se aplican al arrancar.
+`categoria`, `producto` (atributos JSONB, `stock >= 0`), `movimiento_stock`, `regla_moderacion`, `carga`, `carga_fila`, `outbox`, `evento_procesado`. `002_datos_demo.sql` carga los productos de la demo. `004_busqueda_basica.sql` crea las extensiones `unaccent` y `pg_trgm`, la función `texto_busqueda()` y el índice de trigramas de la búsqueda básica. Las migraciones se aplican al arrancar.
 
 ## Ejecutar
 

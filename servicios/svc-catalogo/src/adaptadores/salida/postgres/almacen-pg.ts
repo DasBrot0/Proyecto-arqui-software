@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import type { OrdenBasica } from '../../../dominio/busqueda-basica';
 import type { Categoria, ProductoCatalogo } from '../../../dominio/catalogo';
 import type { Carga, Transaccion, UnidadDeTrabajo } from '../../../dominio/puertos';
 import type { ValidadorEventos } from '../mensajeria/validador-eventos';
@@ -19,6 +20,18 @@ const SQL_GUARDAR_PRODUCTO = `INSERT INTO producto (${COLUMNAS})
     precio = $6, stock = $7, activo = $8, oculto_por_suspension = $9,
     estado_moderacion = $10, atributos = $11, unidades_vendidas = $12, version = $13,
     actualizado_en = $14`;
+
+// Búsqueda básica de respaldo (ESC-CAT-01, 004_busqueda_basica.sql). El orden se elige por nombre
+// entre cláusulas fijas; nunca se arma con texto del usuario.
+export const TIMEOUT_BUSQUEDA_BASICA_MS = 1500;
+const ORDEN_BUSQUEDA_BASICA: Record<OrdenBasica, string> = {
+  relevancia: 'en_titulo DESC, unidades_vendidas DESC, id',
+  precio_asc: 'precio ASC, id',
+  precio_desc: 'precio DESC, id',
+  mas_vendidos: 'unidades_vendidas DESC, id',
+};
+// En LIKE, % y _ son comodines y \ es el carácter de escape
+const escaparLike = (palabra: string) => palabra.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 interface FilaProducto {
   id: string;
@@ -116,6 +129,41 @@ function transaccion(c: Ejecutor, validador?: ValidadorEventos): Transaccion {
            ORDER BY actualizado_en DESC LIMIT $2 OFFSET $3`,
           [categoriaId, tamano, (pagina - 1) * tamano],
         ),
+      buscarTexto: async (f) => {
+        const params: unknown[] = [];
+        const param = (valor: unknown) => {
+          params.push(valor);
+          return `$${params.length}`;
+        };
+        // Mismas condiciones que el índice parcial producto_texto_trgm para que se use
+        const condiciones = [
+          `activo AND NOT oculto_por_suspension AND estado_moderacion = 'publicado'`,
+        ];
+        const enTitulo: string[] = [];
+        for (const palabra of f.palabras) {
+          const patron = param(`%${escaparLike(palabra)}%`);
+          condiciones.push(`texto_busqueda(titulo, descripcion) LIKE ${patron}`);
+          enTitulo.push(`texto_busqueda(titulo, '') LIKE ${patron}`);
+        }
+        if (f.categoriaId) condiciones.push(`categoria_id = ${param(f.categoriaId)}`);
+        if (f.precioMin !== undefined) condiciones.push(`precio >= ${param(f.precioMin)}`);
+        if (f.precioMax !== undefined) condiciones.push(`precio <= ${param(f.precioMax)}`);
+        if (f.soloConStock) condiciones.push('stock > 0');
+        // El texto de la consulta solo se arma con constantes de este módulo; los valores del
+        // usuario siempre van como parámetros
+        const sql = `SELECT ${COLUMNAS},
+            ${enTitulo.length ? enTitulo.join(' AND ') : 'true'} AS en_titulo,
+            count(*) OVER () AS total
+          FROM producto WHERE ${condiciones.join(' AND ')}
+          ORDER BY ${ORDEN_BUSQUEDA_BASICA[f.orden]}
+          LIMIT ${param(f.tamano)} OFFSET ${param((f.pagina - 1) * f.tamano)}`;
+        // Solo tiene efecto dentro de una transacción: el caso de uso la llama con uow.ejecutar.
+        // Si PostgreSQL tarda más, cancela la consulta en el servidor (no solo deja de esperarla).
+        await c.query('SET TRANSACTION READ ONLY');
+        await c.query(`SET LOCAL statement_timeout = ${TIMEOUT_BUSQUEDA_BASICA_MS}`);
+        const { rows } = await c.query<FilaProducto & { total: string }>(sql, params);
+        return { total: Number(rows[0]?.total ?? 0), productos: rows.map(aProducto) };
+      },
       guardar: async (p) => {
         await c.query(SQL_GUARDAR_PRODUCTO, [
           p.id,

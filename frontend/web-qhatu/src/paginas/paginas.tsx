@@ -9,6 +9,13 @@ import {
   VendidoPor,
   VisualProducto,
 } from '../componentes/componentes';
+import {
+  AvisoModoBusqueda,
+  CargandoBusqueda,
+  QuisisteDecir,
+  useDemora,
+  useRecuperacionBusqueda,
+} from '../componentes/aviso-busqueda';
 import { NavegacionDegradada } from '../componentes/navegacion-categorias';
 import { useConsulta } from '../hooks/useConsulta';
 import {
@@ -20,14 +27,16 @@ import {
   type NodoCategoria,
 } from '../servicios/api';
 
-// Búsqueda (RF-CAT-04): si la búsqueda está en modo degradado (503, ESC-CAT-01), se muestra la
-// navegación por categorías de svc-catalogo, que no depende de OpenSearch. El texto y la categoría
-// llegan del encabezado (caja de búsqueda y barra de categorías).
+// Búsqueda (RF-CAT-04). Si OpenSearch no responde, svc-busqueda degrada en cascada (ESC-CAT-01;
+// docs/busqueda/README.md) y la página lo muestra: copia reciente (`cache`) o búsqueda básica
+// (`basico`) con un aviso, y solo si todo falla (503) la navegación por categorías de
+// svc-catalogo. El texto y la categoría llegan del encabezado (caja de búsqueda y categorías).
 export function PaginaBusqueda({
   texto,
   categoria,
   pagina,
   alCambiarPagina,
+  alBuscar,
   alAbrir,
   alVerVendedor,
 }: {
@@ -35,14 +44,21 @@ export function PaginaBusqueda({
   categoria: NodoCategoria | null;
   pagina: number;
   alCambiarPagina: (pagina: number) => void;
+  alBuscar: (texto: string) => void;
   alAbrir: (id: string) => void;
   alVerVendedor: (vendedorId: string) => void;
 }) {
-  const { datos, error, falla, cargando, recargar } = useConsulta(
-    () => api.buscar(texto, 'relevancia', categoria?.id, pagina),
-    [texto, categoria?.id, pagina],
-  );
-  // 503 del interruptor (ESC-CAT-01) o 502/504 si svc-busqueda no responde: en ambos casos se
+  const consultar = () => api.buscar(texto, 'relevancia', categoria?.id, pagina);
+  const { datos, error, falla, cargando, recargar } = useConsulta(consultar, [
+    texto,
+    categoria?.id,
+    pagina,
+  ]);
+  // Más de 1.2 s esperando: OpenSearch no respondió a tiempo y el servidor prueba alternativas
+  const demorada = useDemora(cargando);
+  // En modo cache/basico se vuelve a probar la búsqueda completa en segundo plano
+  const recuperada = useRecuperacionBusqueda(datos, consultar);
+  // 503 (último nivel de la cascada) o 502/504 si svc-busqueda no responde: en ambos casos se
   // navega por categorías, que sirve svc-catalogo
   const degradada = falla instanceof ErrorApi && falla.noDisponible;
   return (
@@ -65,13 +81,23 @@ export function PaginaBusqueda({
           alAbrir={alAbrir}
           categoriaInicial={categoria}
         />
+      ) : cargando ? (
+        <CargandoBusqueda demorada={demorada} />
       ) : (
-        <Mensaje error={error} cargando={cargando} />
+        <Mensaje error={error} />
+      )}
+      {datos && !cargando && (
+        <AvisoModoBusqueda datos={datos} recuperada={recuperada} alVerCompleta={recargar} />
+      )}
+      {datos?.sugerenciaCorreccion && !cargando && (
+        <QuisisteDecir sugerencia={datos.sugerenciaCorreccion} alElegir={alBuscar} />
       )}
       {datos && datos.total === 0 && (
         <p className="vacio">
-          No encontramos productos{texto ? ` para «${texto}»` : ''}. Prueba con otra palabra o
-          categoría.
+          No encontramos productos{texto ? ` para «${texto}»` : ''}.{' '}
+          {datos.modo === 'basico'
+            ? 'La búsqueda básica no corrige errores de tipeo: revisa cómo está escrita cada palabra o prueba con menos palabras.'
+            : 'Prueba con otra palabra o categoría.'}
         </p>
       )}
       <div className="grilla">

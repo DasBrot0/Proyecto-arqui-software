@@ -43,3 +43,13 @@ export const embeddings = new Counter({
   labelNames: ['uso', 'resultado'] as const,
   registers: [registro],
 });
+
+// Degradación en cascada (ESC-CAT-01; docs/busqueda/README.md): qué nivel respondió cuando
+// OpenSearch no lo hizo. cache = última copia buena; basico = PostgreSQL (svc-catalogo);
+// sin_respaldo = ninguno, 503 y navegación por categorías.
+export const busquedasDegradadas = new Counter({
+  name: 'busqueda_degradada_total',
+  help: 'Búsquedas respondidas sin OpenSearch, por nivel de la cascada',
+  labelNames: ['nivel'] as const,
+  registers: [registro],
+});

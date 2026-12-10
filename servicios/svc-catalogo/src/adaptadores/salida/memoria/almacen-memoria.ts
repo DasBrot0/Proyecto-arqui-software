@@ -1,3 +1,4 @@
+import { normalizarTexto } from '../../../dominio/busqueda-basica';
 import {
   esVisible,
   type Categoria,
@@ -142,6 +143,36 @@ export class AlmacenCatalogoMemoria implements UnidadDeTrabajo {
               .sort((a, b) => b.actualizadoEn.getTime() - a.actualizadoEn.getTime())
               .slice((pagina - 1) * tamano, pagina * tamano),
           ),
+        // Misma semántica que la consulta SQL de almacen-pg.ts (búsqueda básica de respaldo)
+        buscarTexto: async (f) => {
+          const coincide = (p: ProductoCatalogo) =>
+            f.palabras.every((w) => normalizarTexto(`${p.titulo} ${p.descripcion}`).includes(w));
+          const enTitulo = (p: ProductoCatalogo) =>
+            f.palabras.every((w) => normalizarTexto(p.titulo).includes(w)) ? 1 : 0;
+          const orden: Record<
+            typeof f.orden,
+            (a: ProductoCatalogo, b: ProductoCatalogo) => number
+          > = {
+            relevancia: (a, b) =>
+              enTitulo(b) - enTitulo(a) || b.unidadesVendidas - a.unidadesVendidas,
+            precio_asc: (a, b) => a.precio - b.precio,
+            precio_desc: (a, b) => b.precio - a.precio,
+            mas_vendidos: (a, b) => b.unidadesVendidas - a.unidadesVendidas,
+          };
+          const todos = [...d().productos.values()]
+            .filter(
+              (p) =>
+                esVisible(p) &&
+                coincide(p) &&
+                (!f.categoriaId || p.categoriaId === f.categoriaId) &&
+                (f.precioMin === undefined || p.precio >= f.precioMin) &&
+                (f.precioMax === undefined || p.precio <= f.precioMax) &&
+                (!f.soloConStock || p.stock > 0),
+            )
+            .sort((a, b) => orden[f.orden](a, b) || a.id.localeCompare(b.id));
+          const inicio = (f.pagina - 1) * f.tamano;
+          return { total: todos.length, productos: copia(todos.slice(inicio, inicio + f.tamano)) };
+        },
         guardar: async (p) => void d().productos.set(p.id, copia(p)),
         descontarStock: async (id, cantidad) => {
           const p = d().productos.get(id);

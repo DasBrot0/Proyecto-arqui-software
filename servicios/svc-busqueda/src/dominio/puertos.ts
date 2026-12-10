@@ -31,3 +31,18 @@ export interface FuenteCatalogo {
   porIds(ids: string[]): Promise<DocumentoCatalogo[]>;
   pagina(numero: number, tamano: number): Promise<DocumentoCatalogo[]>;
 }
+
+// Degradación en cascada (ESC-CAT-01; docs/busqueda/README.md) -------------------------------
+
+// Nivel 2: última copia buena de cada resultado (Redis en AWS; memoria en pruebas y demo). La
+// implementación nunca lanza: si la caché falla, `obtener` devuelve null y `guardar` no hace nada.
+export interface CacheResultados {
+  obtener(clave: string): Promise<{ resultado: ResultadoBusqueda; guardadoEn: string } | null>;
+  guardar(clave: string, resultado: ResultadoBusqueda): Promise<void>;
+}
+
+// Nivel 3: búsqueda básica sobre PostgreSQL (API interna de svc-catalogo). Más lenta y simple:
+// sin tolerancia a errores de tipeo, sin conteo por categoría y sin búsqueda híbrida.
+export interface BusquedaRespaldo {
+  buscar(consulta: ConsultaBusqueda): Promise<ResultadoBusqueda>;
+}

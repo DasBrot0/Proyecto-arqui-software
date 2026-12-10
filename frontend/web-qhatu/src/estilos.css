@@ -929,6 +929,96 @@ input:focus-visible {
   color: #78350f;
 }
 
+/* Degradación en cascada (ESC-CAT-01, docs/busqueda/README.md): aviso según el nivel que
+   respondió. cache = turquesa (resultados completos, pero de hace unos minutos);
+   basico = ámbar (resultados limitados); recuperada = verde (la búsqueda completa volvió).
+   Contrastes AA: #134e4a sobre --acento-suave 8.9:1, #78350f sobre #fffbeb 9.6:1. */
+.aviso-busqueda {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 20px;
+  padding: 14px 18px;
+  border: 1px solid var(--borde);
+  border-left-width: 6px;
+  border-radius: var(--radio);
+  background: var(--superficie);
+}
+
+.aviso-busqueda p {
+  margin: 0;
+}
+
+.aviso-busqueda--cache {
+  border-color: #99d5cc;
+  border-left-color: var(--acento);
+  background: var(--acento-suave);
+  color: #134e4a;
+}
+
+.aviso-busqueda--basico {
+  border-color: #fcd34d;
+  border-left-color: #d97706;
+  background: #fffbeb;
+  color: #78350f;
+}
+
+.aviso-busqueda--recuperada {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-color: #bbe5c8;
+  border-left-color: var(--exito);
+  background: #f0fdf4;
+  color: #14532d;
+}
+
+.aviso-busqueda-titulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.02rem;
+}
+
+.aviso-busqueda-pie {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  opacity: 0.9;
+}
+
+/* Indicador de carga en línea (búsqueda y aviso de reintento) */
+.girando {
+  flex: none;
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentcolor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: girar 0.9s linear infinite;
+}
+
+.cargando-busqueda {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.quisiste-decir {
+  margin: 0 0 16px;
+  font-size: 1.02rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .girando {
+    animation: none;
+  }
+}
+
 .arbol-categorias {
   display: flex;
   flex-wrap: wrap;

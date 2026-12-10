@@ -208,8 +208,9 @@ locals {
         GENERADOR_EMBEDDINGS         = var.funciones.generador_embeddings
         BEDROCK_EMBEDDINGS_MODELO_ID = var.funciones.bedrock_embeddings_modelo_id
       }
-      secretos = { RABBITMQ_URL = local.sec_rabbit }
-      accesos  = ["mq", "opensearch"]
+      # REDIS_URL: copia de los resultados para la degradación en cascada (ESC-CAT-01, docs/busqueda)
+      secretos = { RABBITMQ_URL = local.sec_rabbit, REDIS_URL = local.sec_redis }
+      accesos  = ["mq", "opensearch", "redis"]
     })
 
     "svc-logistica" = merge(local.base_unidad, {
