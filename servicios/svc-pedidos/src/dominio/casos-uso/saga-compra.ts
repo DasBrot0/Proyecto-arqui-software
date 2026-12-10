@@ -7,10 +7,7 @@ import type { TransaccionPedidos, UnidadDeTrabajo } from '../puertos';
 
 export const PRODUCTOR = 'svc-pedidos';
 
-// Pasos de Pedidos en la saga coreografiada de compra (ADR-GLO-03, ADR-PED-02). Cada evento se
-// procesa una sola vez (ADR-TAC-PED-07): el eventId se registra en `evento_procesado` en la
 // misma transacción que la transición condicional, el historial y el outbox.
-// ESC-PED-07 (Interoperabilidad) · DEC-16 (9.3, iteración 2): PagoConfirmado duplicado → 1 pedido.
 export class SagaCompra {
   constructor(
     private readonly uow: UnidadDeTrabajo,
@@ -36,7 +33,6 @@ export class SagaCompra {
     return pedido;
   }
 
-  // RF-PED-06: confirma el pedido una sola vez y publica SubpedidoCreado por subpedido
   async alConfirmarPago(evento: EventoDominio): Promise<void> {
     const { pedidoId } = evento.datos as { pedidoId: string };
     await this.uow.ejecutar(async (tx) => {
@@ -187,7 +183,6 @@ export class SagaCompra {
     return sp;
   }
 
-  // RF-PED-10: el comprador cancela antes de que algún subpedido se despache
   async cancelarPorComprador(compradorId: string, pedidoId: string): Promise<void> {
     await this.uow.ejecutar(async (tx) => {
       const pedido = await tx.pedidos.obtener(pedidoId);
@@ -240,7 +235,6 @@ export class SagaCompra {
     );
   }
 
-  // RF-PED-09: el vendedor marca su subpedido como listo y lo entrega al courier
   async marcarListo(vendedorId: string, subpedidoId: string): Promise<void> {
     await this.uow.ejecutar(async (tx) => {
       const sp = await tx.pedidos.obtenerSubpedido(subpedidoId);

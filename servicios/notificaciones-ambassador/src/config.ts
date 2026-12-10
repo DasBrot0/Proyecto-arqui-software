@@ -40,6 +40,9 @@ export function crearProveedores(env: Entorno = process.env): Record<Canal, Prov
   const fallas = numero(env.SIMULADO_PORCENTAJE_FALLAS, 0);
   const latencia = numero(env.SIMULADO_LATENCIA_MS, 50);
   return {
+    ...(env.PUSH_MODO === 'simulado'
+      ? { push: new ProveedorSimulado('push-simulado', fallas, latencia) }
+      : {}),
     whatsapp:
       env.WHATSAPP_MODO === 'real'
         ? new WhatsAppCloudApi(requerida(env, 'WHATSAPP_API_URL'), requerida(env, 'WHATSAPP_TOKEN'))

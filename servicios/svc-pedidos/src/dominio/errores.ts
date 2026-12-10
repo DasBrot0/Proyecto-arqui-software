@@ -4,8 +4,6 @@ export class NoEncontradoError extends Error {} // 404
 export class ConflictoError extends Error {} // 409
 export class ServicioNoDisponibleError extends Error {} // 503
 
-// 409 con los precios vigentes: el monto enviado por el cliente no coincide con el Catálogo (ESC-PED-05)
-// ADR-TAC-PED-05: se responde con los precios vigentes para que la web muestre «El precio cambió».
 export class PrecioNoCoincideError extends ConflictoError {
   constructor(
     readonly preciosVigentes: {

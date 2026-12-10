@@ -1,4 +1,5 @@
 import { useCallback, useState, type FormEvent } from 'react';
+import { useCarrito } from '../hooks/useCarrito';
 import { EstadoDelPago, esFinal } from '../componentes/estado-pago';
 import {
   formatearPrecio,
@@ -241,7 +242,8 @@ function ProductosSimilares({
 
 // Carrito y checkout (RF-PED-01 a RF-PED-05). El precio se recalcula en el servidor.
 export function PaginaCarrito() {
-  const { datos, error, cargando, recargar } = useConsulta(() => api.carrito(), []);
+  const modelo = useCarrito();
+  const { datos, error, cargando, recargar } = modelo;
   const [resultado, setResultado] = useState<string | null>(null);
   const [clave, setClave] = useState(() => crypto.randomUUID());
   const [pago, setPago] = useState<{ enviadoEn: number; pedidoId: string | null } | null>(null);
@@ -299,6 +301,20 @@ export function PaginaCarrito() {
   return (
     <section>
       <h1>Carrito</h1>
+      {modelo.errorOperacion && <p role="alert">{modelo.errorOperacion}</p>}
+      {modelo.eliminados.map(({ item }) => (
+        <p className="mensaje" role="status" key={item.productoId}>
+          Producto eliminado · cantidad {item.cantidad}.{' '}
+          <button disabled={modelo.ocupado} onClick={() => modelo.deshacer(item)}>
+            Deshacer
+          </button>
+        </p>
+      ))}
+      {pago?.pedidoId && (
+        <p>
+          <a href="/pedidos">Ver detalle del pedido, envío y total</a>
+        </p>
+      )}
       {pago && (
         <EstadoDelPago
           key={pago.enviadoEn}
@@ -323,7 +339,9 @@ export function PaginaCarrito() {
                     <LineaCarrito
                       key={i.productoId}
                       item={i}
-                      alQuitar={() => api.quitarDelCarrito(i.productoId).then(recargar)}
+                      alQuitar={() => modelo.quitar(i)}
+                      ocupado={modelo.ocupado || pagoEnCurso}
+                      alCambiar={(cantidad) => modelo.cambiar(i, cantidad)}
                     />
                   ))}
                 </ul>
@@ -379,7 +397,17 @@ function TituloGrupo({ vendedorId }: { vendedorId: string }) {
 }
 
 // Línea del carrito: el título se lee de la ficha vigente (svc-pedidos solo devuelve el id)
-function LineaCarrito({ item, alQuitar }: { item: ItemCarrito; alQuitar: () => void }) {
+function LineaCarrito({
+  item,
+  alQuitar,
+  alCambiar,
+  ocupado,
+}: {
+  item: ItemCarrito;
+  alQuitar: () => void;
+  alCambiar: (cantidad: number) => void;
+  ocupado: boolean;
+}) {
   const { datos } = useConsulta(() => api.ficha(item.productoId), [item.productoId]);
   const titulo = datos?.titulo ?? item.titulo ?? item.productoId;
   return (
@@ -391,7 +419,22 @@ function LineaCarrito({ item, alQuitar }: { item: ItemCarrito; alQuitar: () => v
           {item.cantidad} × {item.precio ? formatearPrecio(item.precio) : '—'}
         </span>
       </span>
-      <button className="enlace" onClick={alQuitar}>
+      <label>
+        Cantidad
+        <input
+          aria-label={'Cantidad de ' + titulo}
+          type="number"
+          min="1"
+          max="99"
+          defaultValue={item.cantidad}
+          key={item.cantidad}
+          disabled={ocupado}
+          onBlur={(e) => {
+            if (Number(e.target.value) !== item.cantidad) alCambiar(Number(e.target.value));
+          }}
+        />
+      </label>
+      <button className="enlace" disabled={ocupado} onClick={alQuitar}>
         Quitar
       </button>
     </li>

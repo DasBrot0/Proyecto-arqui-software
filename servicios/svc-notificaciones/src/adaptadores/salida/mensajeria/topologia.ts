@@ -1,6 +1,5 @@
 import type { Channel } from 'amqplib';
 
-// Topología común de RabbitMQ (ADR-GLO-03): exchange topic `qhatu.eventos`, una cola durable
 // por consumidor y su cola de mensajes fallidos `<cola>.dlq` a través de `qhatu.eventos.dlx`.
 export const EXCHANGE_EVENTOS = 'qhatu.eventos';
 export const EXCHANGE_FALLIDOS = 'qhatu.eventos.dlx';

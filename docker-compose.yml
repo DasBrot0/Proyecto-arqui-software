@@ -234,6 +234,9 @@ services:
       WHATSAPP_MODO: simulado
       # Correo simulado en local. En AWS: CORREO_MODO=ses (SDK de SES v2, rol de la tarea). LocalStack
       # Community no implementa sesv2, así que el adaptador real solo se prueba con pruebas unitarias.
+      PUSH_MODO: simulado # Adaptador local para demostrar ESC-PED-09; no envía Web Push real
+      TASA_POR_SEGUNDO: ${AMBASSADOR_TASA_POR_SEGUNDO:-200}
+      TASA_CAPACIDAD: ${AMBASSADOR_TASA_CAPACIDAD:-200}
       CORREO_MODO: simulado
       SIMULADO_PORCENTAJE_FALLAS: ${AMBASSADOR_PORCENTAJE_FALLAS:-0}
     depends_on:

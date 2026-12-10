@@ -14,6 +14,7 @@ export interface RepositorioCarrito {
   poner(compradorId: string, productoId: string, cantidad: number): Promise<void>;
   quitar(compradorId: string, productoId: string): Promise<void>;
   vaciar(compradorId: string): Promise<void>;
+  deshacer(compradorId: string, productoId: string): Promise<boolean>;
 }
 
 // API de precio y stock de svc-catalogo (contratos/apis/precios-stock.v1.yaml)

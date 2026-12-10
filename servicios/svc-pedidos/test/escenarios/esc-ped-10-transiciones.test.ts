@@ -9,7 +9,6 @@ import {
   type Transicion,
 } from '../../src/dominio/estados';
 
-// ESC-PED-10 (Mantenibilidad) · ADR-TAC-PED-10: parametrización. Las transiciones permitidas son
 // filas de `transicion_estado`; esta suite se genera desde las migraciones y verifica, para cada
 // par de estados, que solo se acepten las transiciones de la tabla.
 

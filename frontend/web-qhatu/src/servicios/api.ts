@@ -163,6 +163,22 @@ export interface RespuestaAsistente {
   herramientasUsadas: string[];
 }
 
+export interface Pedido {
+  pedidoId: string;
+  estado: string;
+  subtotal: string;
+  envio: string;
+  total: string;
+  creadoEn: string;
+  subpedidos: {
+    subpedidoId: string;
+    vendedorId: string;
+    estado: string;
+    tarifaRespaldo: boolean;
+    envio: string;
+  }[];
+}
+
 export interface Subpedido {
   subpedidoId: string;
   pedidoId: string;
@@ -255,9 +271,9 @@ export const api = {
       body: JSON.stringify({ mensaje }),
     }),
   // Subpedidos del vendedor (RF-PED-09): el estado siempre se lee por REST
-  subpedidosVendedor: () =>
+  subpedidosVendedor: (vendedorId = vendedorActual()) =>
     pedir<{ items: Subpedido[] }>('/v1/vendedor/subpedidos', {
-      headers: { 'X-Usuario-Id': vendedorActual() },
+      headers: { 'X-Usuario-Id': vendedorId },
     }),
   carrito: () => pedir<Carrito>('/v1/carrito'),
   ponerEnCarrito: (productoId: string, cantidad: number) =>
@@ -265,6 +281,10 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ cantidad }),
     }),
+  deshacerCarrito: (productoId: string) =>
+    pedir<void>('/v1/carrito/deshacer', { method: 'POST', body: JSON.stringify({ productoId }) }),
+  pedidos: () => pedir<{ items: Pedido[] }>('/v1/pedidos'),
+  detallePedido: (id: string) => pedir<Pedido>('/v1/pedidos/' + encodeURIComponent(id)),
   quitarDelCarrito: (productoId: string) =>
     pedir<void>(`/v1/carrito/items/${productoId}`, { method: 'DELETE' }),
   // La clave de idempotencia evita un pedido doble por doble clic o reintento (ESC-PED-07)

@@ -24,7 +24,7 @@ import { MAXIMO_ITEMS_CARRITO, validarCantidad, validarProductoId } from './carr
 export interface ItemSolicitado {
   productoId: string;
   cantidad: number;
-  precio?: string; // precio que vio el cliente: solo se usa para detectar cambios (ESC-PED-05)
+  precio?: string; // Precio que vio el cliente, para detectar cambios.
 }
 
 export interface SolicitudCheckout {
@@ -39,6 +39,7 @@ export interface ResultadoCheckout {
   pedido: Pedido;
   cobro?: ResultadoCobro;
   repetido: boolean;
+  preparacionMs?: number;
 }
 
 export interface DependenciasCheckout {
@@ -63,15 +64,14 @@ function validarSolicitud(s: SolicitudCheckout): void {
   }
 }
 
-// Checkout (RF-PED-03 a RF-PED-05, ADR-PED-02): recalcula el precio con el Catálogo sin aceptar
 // el precio del cliente, cotiza el envío por subpedido, crea el pedido con un subpedido por
 // vendedor e inicia el cobro con Idempotency-Key = pedidoId. El resultado llega por eventos.
-// ESC-PED-05 (Seguridad) · ADR-TAC-PED-05 (verificar integridad de mensajes) · DEC-42 (9.5,
 // iteración 5): el monto se recalcula con el Catálogo y una diferencia se rechaza con 409.
 export class Checkout {
   constructor(private readonly d: DependenciasCheckout) {}
 
   async ejecutar(s: SolicitudCheckout): Promise<ResultadoCheckout> {
+    const inicio = performance.now();
     validarSolicitud(s);
     const existente = await this.d.pedidos.obtenerPorClave(s.compradorId, s.idempotencyKey);
     if (existente) {
@@ -97,9 +97,10 @@ export class Checkout {
           : undefined;
       return { pedido: ganador, cobro, repetido: true };
     }
+    const preparacionMs = performance.now() - inicio;
     const cobro = await this.iniciarCobro(pedido);
     await this.d.carritos.vaciar(s.compradorId);
-    return { pedido, cobro, repetido: false };
+    return { pedido, cobro, repetido: false, preparacionMs };
   }
 
   private async itemsSolicitados(s: SolicitudCheckout): Promise<ItemSolicitado[]> {
@@ -136,7 +137,6 @@ export class Checkout {
       }
       const precioVigente = aCentimos(vigente.precio);
       if (sol.precio !== undefined && aCentimos(sol.precio) !== precioVigente) {
-        // ESC-PED-05: el precio enviado por el cliente no coincide con el vigente
         diferencias.push({
           productoId: sol.productoId,
           precioEnviado: String(sol.precio),

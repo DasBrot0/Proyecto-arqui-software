@@ -1,4 +1,3 @@
-// Montos en céntimos enteros dentro del servicio (ADR-PED-04); en los contratos viajan como
 // cadena decimal con 2 decimales ("59.90").
 const MONTO = /^\d+(\.\d{1,2})?$/;
 

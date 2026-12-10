@@ -7,7 +7,6 @@ import type { CanalNotificacion, DirectorioDestinatarios } from '../../../domini
 
 type Fetch = typeof fetch;
 
-// ESC-PED-02 · patrón Ambassador (8.1, DEC-36): el worker solo conoce localhost:9100.
 // Adaptador de CanalNotificacion: llama al ambassador (sidecar en la misma tarea, localhost:9100).
 // El worker no conoce a WhatsApp ni a SES ni sus credenciales; los reintentos con backoff, el
 // interruptor de circuito y el límite de tasa por proveedor los aplica el ambassador.
@@ -54,6 +53,10 @@ export class DirectorioPedidos implements DirectorioDestinatarios {
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`svc-pedidos respondió ${res.status}`);
     const c = (await res.json()) as Destinatario;
-    return { correo: c.correo ?? undefined, telefono: c.telefono ?? undefined };
+    return {
+      compradorId: c.compradorId,
+      correo: c.correo ?? undefined,
+      telefono: c.telefono ?? undefined,
+    };
   }
 }

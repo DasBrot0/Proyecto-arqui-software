@@ -129,6 +129,7 @@ export class AlmacenPedidosMemoria implements RepositorioPedidos, UnidadDeTrabaj
 }
 
 export class CarritoMemoria implements RepositorioCarrito {
+  private readonly borrados = new Map<string, { cantidad: number; vence: number }>();
   private readonly carritos = new Map<string, Map<string, number>>();
 
   async obtener(compradorId: string): Promise<ItemCarrito[]> {
@@ -138,12 +139,24 @@ export class CarritoMemoria implements RepositorioCarrito {
 
   async poner(compradorId: string, productoId: string, cantidad: number): Promise<void> {
     const c = this.carritos.get(compradorId) ?? new Map<string, number>();
+    this.borrados.delete(compradorId + productoId);
     c.set(productoId, cantidad);
     this.carritos.set(compradorId, c);
   }
 
   async quitar(compradorId: string, productoId: string): Promise<void> {
+    const cantidad = this.carritos.get(compradorId)?.get(productoId);
+    if (cantidad !== undefined)
+      this.borrados.set(compradorId + productoId, { cantidad, vence: Date.now() + 10000 });
     this.carritos.get(compradorId)?.delete(productoId);
+  }
+
+  async deshacer(compradorId: string, productoId: string): Promise<boolean> {
+    const copia = this.borrados.get(compradorId + productoId);
+    if (!copia || copia.vence <= Date.now()) return false;
+    if (this.carritos.get(compradorId)?.has(productoId)) return false;
+    await this.poner(compradorId, productoId, copia.cantidad);
+    return true;
   }
 
   async vaciar(compradorId: string): Promise<void> {

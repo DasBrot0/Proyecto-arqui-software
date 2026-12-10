@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Qhatu · Escenarios de Pedidos y Notificaciones</title>
+    <style>
+      :root {
+        font-family: system-ui, sans-serif;
+        color: #163a35;
+        background: #f3f6f3;
+        line-height: 1.5;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      header {
+        background: #123f35;
+        color: white;
+        padding: 28px max(24px, calc((100vw - 1200px) / 2));
+      }
+      h1 {
+        font-size: 28px;
+        margin: 8px 0;
+      }
+      a {
+        color: inherit;
+      }
+      main {
+        max-width: 1200px;
+        margin: auto;
+        padding: 24px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+        gap: 16px;
+      }
+      .card,
+      section.monitor {
+        padding: 22px;
+        background: white;
+        border: 1px solid #cbdcd4;
+        border-radius: 12px;
+        margin-bottom: 16px;
+      }
+      h2 {
+        font-size: 20px;
+        margin: 0 0 12px;
+      }
+      h3 {
+        font-size: 17px;
+      }
+      p {
+        margin: 8px 0 16px;
+      }
+      button {
+        background: #126347;
+        color: white;
+        border: 0;
+        border-radius: 6px;
+        padding: 10px 14px;
+        margin: 4px 4px 4px 0;
+        cursor: pointer;
+        font: inherit;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: wait;
+      }
+      .secundario {
+        background: #e2eee7;
+        color: #123f35;
+      }
+      label {
+        display: block;
+        margin: 8px 0;
+      }
+      select,
+      input {
+        font: inherit;
+        max-width: 100%;
+        padding: 9px;
+        border: 1px solid #adc2b6;
+        border-radius: 5px;
+        width: 100%;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 14px;
+      }
+      td,
+      th {
+        border-bottom: 1px solid #dce6e0;
+        padding: 9px;
+        text-align: left;
+        overflow-wrap: anywhere;
+      }
+      th {
+        background: #eef4ef;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 460px;
+        overflow: auto;
+        font:
+          13px/1.5 ui-monospace,
+          monospace;
+        background: #102d26;
+        color: #e0f5e8;
+        border-radius: 8px;
+        padding: 16px;
+      }
+      #fallo {
+        color: #9d2525;
+      }
+      #trabajo {
+        font-weight: 600;
+      }
+      small {
+        display: block;
+        color: #52685d;
+      }
+      .scroll {
+        overflow: auto;
+      }
+      .enlaces {
+        display: flex;
+        gap: 18px;
+        flex-wrap: wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="enlaces">
+        <a href="http://localhost:8080" target="_blank" rel="noopener">Abrir tienda ↗</a
+        ><a href="http://localhost:8080/pedidos" target="_blank" rel="noopener">Mis pedidos ↗</a
+        ><a href="http://localhost:15672" target="_blank" rel="noopener">RabbitMQ ↗</a>
+      </div>
+      <h1>Carrito, Pedidos y Notificaciones</h1>
+      <p>Escenarios de calidad · Entorno local con proveedores externos simulados</p>
+    </header>
+    <main>
+      <section class="monitor">
+        <h2>Preparar la demostración</h2>
+        <label
+          >Producto para comprar y probar la validación de precios<select id="producto"></select
+        ></label>
+        <label
+          >Pedido cuya evidencia quieres seguir<select id="pedido">
+            <option value="">Selecciona un pedido</option>
+          </select></label
+        >
+        <button data-accion="compra">Comprar producto seleccionado</button>
+        <button class="secundario" id="actualizar">Actualizar evidencia</button>
+        <p id="trabajo" role="status">Conectando con los servicios…</p>
+        <p id="fallo" role="alert"></p>
+      </section>
+      <div class="grid">
+        <article class="card">
+          <h2>01 · Cotización de respaldo</h2>
+          <p>
+            Detén Logística, compra y observa el envío con tarifa de respaldo en Mis pedidos.
+            Después recupera el servicio.
+          </p>
+          <button data-accion="logisticaCaida">Detener Logística</button
+          ><button data-accion="compra">Comprar</button
+          ><button class="secundario" data-accion="logisticaRecuperar">Recuperar Logística</button>
+        </article>
+        <article class="card">
+          <h2>02 · Recuperación del correo</h2>
+          <p>
+            Provoca una falla, compra y sigue el envío FALLIDO. Recupera el proveedor y observa el
+            mismo evento ENVIADO tras su próximo reintento.
+          </p>
+          <button data-accion="proveedorCaido">Provocar falla</button
+          ><button data-accion="circuito">Probar Circuit Breaker</button
+          ><button data-accion="compra">Comprar</button
+          ><button class="secundario" data-accion="proveedorRecuperar">Recuperar proveedor</button>
+        </article>
+        <article class="card">
+          <h2>03 · Rendimiento</h2>
+          <p>
+            Mide por HTTP la escritura del carrito y el checkout antes del cobro. La prueba completa
+            local mantiene 5.000 carritos y programa 20 checkouts/s; el archivo k6 reproduce 5.000
+            usuarios virtuales.
+          </p>
+          <button data-accion="rendimiento" data-base="true">Medición breve</button
+          ><button data-accion="rendimiento" data-completa="true">
+            5.000 carritos / 20 checkouts por s</button
+          ><small
+            >Los resultados son locales. Los umbrales se comparan con los tiempos realmente
+            medidos.</small
+          >
+        </article>
+        <article class="card">
+          <h2>04 · Campañas aisladas</h2>
+          <p>
+            Mide la línea base, encola una campaña y mide durante su procesamiento. Dos consumidores
+            transaccionales y uno de campañas por tarea, con límite de 80 mensajes/s.
+          </p>
+          <button data-accion="replicas">Preparar tres tareas</button
+          ><button data-accion="rendimiento" data-base="true">Medir línea base</button
+          ><button data-accion="campana">Encolar 1.000 avisos</button
+          ><button data-accion="rendimiento">Medir durante campaña</button
+          ><button class="secundario" data-accion="campana" data-completa="true">
+            Encolar 50.000 avisos</button
+          ><small
+            >Una tarea puede tardar más de 5 minutos con 50.000 avisos. La configuración de tres
+            tareas está en el archivo Compose de exposición.</small
+          >
+        </article>
+        <article class="card">
+          <h2>05 · Precio manipulado</h2>
+          <p>
+            Envía un precio de S/ 0,01. Comprueba HTTP 409, precio vigente y que el número de
+            pedidos no aumente.
+          </p>
+          <button data-accion="precio">Intentar compra alterada</button>
+        </article>
+        <article class="card">
+          <h2>06 · Propiedad del pedido</h2>
+          <p>
+            Consulta el pedido seleccionado con otra identidad. El backend debe responder 404 y
+            registrar acceso_denegado.
+          </p>
+          <button data-accion="ajeno">Consultar como otro comprador</button>
+        </article>
+        <article class="card">
+          <h2>07 · Pago duplicado</h2>
+          <p>
+            Publica dos veces el mismo PagoConfirmado del pedido seleccionado. Compara las
+            confirmaciones y los eventos de subpedido antes y después.
+          </p>
+          <button data-accion="duplicado">Repetir evento de pago</button>
+        </article>
+        <article class="card">
+          <h2>08 · Contrato de subpedido</h2>
+          <p>
+            Compra y selecciona el pedido. Abajo se valida su evento con el JSON Schema oficial y se
+            verifica que cada subpedido existe en Logística.
+          </p>
+          <button data-accion="compra">Comprar y observar integración</button
+          ><small
+            >La evidencia usa el contrato v1 integrado por el grupo. No se inventan peso ni
+            dimensiones ausentes del catálogo.</small
+          >
+        </article>
+        <article class="card">
+          <h2>09 · Canal configurable</h2>
+          <p>
+            Activa push simulado y compra. Los mismos eventos de pago producen correo y push. Los
+            publicadores de eventos no cambian.
+          </p>
+          <button data-accion="canalesActivar">Activar push simulado</button
+          ><button data-accion="compra">Comprar</button
+          ><button class="secundario" data-accion="canalesDesactivar">Desactivar push</button
+          ><button class="secundario" data-accion="preferencia" data-activo="false">
+            Desactivar correo del comprador</button
+          ><button class="secundario" data-accion="preferencia" data-activo="true">
+            Activar correo del comprador</button
+          ><button class="secundario" data-accion="pruebasCanales">Pruebas de canales</button
+          ><small
+            >El canal push es un adaptador simulado para demostrar extensibilidad. No genera
+            notificaciones del sistema operativo.</small
+          >
+        </article>
+        <article class="card">
+          <h2>10 · Estados parametrizados</h2>
+          <p>
+            Consulta la tabla de transiciones y ejecuta la regresión que incorpora listo_para_recojo
+            desde un fixture SQL.
+          </p>
+          <button data-accion="pruebasEstados">Probar transiciones y nuevo estado</button>
+        </article>
+        <article class="card">
+          <h2>11 · Deshacer eliminación</h2>
+          <p>
+            En la tienda, cambia la cantidad del producto y quítalo. Pulsa Deshacer antes de diez
+            segundos: Redis restaura la misma cantidad. Pasado el plazo, el backend rechaza la
+            restauración.
+          </p>
+          <a href="http://localhost:8080/carrito" target="_blank" rel="noopener">Abrir carrito ↗</a>
+        </article>
+      </div>
+      <section class="monitor">
+        <h2>Resultado de la última acción</h2>
+        <pre id="resultado">Todavía no hay acciones.</pre>
+      </section>
+      <section class="monitor">
+        <h2>Pedido seleccionado</h2>
+        <div id="resumen"></div>
+        <h3>Notificaciones del mismo pedido</h3>
+        <div class="scroll" id="envios"></div>
+        <h3>Historial e integración con Logística</h3>
+        <pre id="evidencia">Selecciona un pedido.</pre>
+      </section>
+      <section class="monitor">
+        <h2>Campaña y mediciones</h2>
+        <pre id="carga">Todavía no hay mediciones.</pre>
+      </section>
+      <section class="monitor">
+        <h2>Colas durables</h2>
+        <div class="scroll" id="colas"></div>
+      </section>
+      <section class="monitor">
+        <h2>Canales y preferencias del comprador</h2>
+        <div class="scroll" id="canales"></div>
+      </section>
+      <details class="monitor">
+        <summary>Tabla de transiciones</summary>
+        <div class="scroll" id="transiciones"></div>
+      </details>
+    </main>
+    <script>
+      const token = '__TOKEN__';
+      const $ = (id) => document.getElementById(id);
+      let refrescando = false,
+        ultimaAccion = '',
+        preferido = '';
+      const imprimir = (x) => JSON.stringify(x, null, 2);
+      function tabla(id, filas) {
+        const cont = $(id);
+        cont.replaceChildren();
+        if (!filas?.length) {
+          cont.textContent = 'Sin registros.';
+          return;
+        }
+        const tabla = document.createElement('table'),
+          head = document.createElement('thead'),
+          body = document.createElement('tbody');
+        const campos = Object.keys(filas[0]),
+          tr = document.createElement('tr');
+        for (const campo of campos) {
+          const th = document.createElement('th');
+          th.textContent = campo;
+          tr.append(th);
+        }
+        head.append(tr);
+        for (const fila of filas) {
+          const row = document.createElement('tr');
+          for (const campo of campos) {
+            const td = document.createElement('td');
+            td.textContent = String(fila[campo] ?? '—');
+            row.append(td);
+          }
+          body.append(row);
+        }
+        tabla.append(head, body);
+        cont.append(tabla);
+      }
+      function opciones(id, filas, valor, texto, vacio) {
+        const sel = $(id),
+          anterior = (id === 'pedido' ? preferido : '') || sel.value;
+        sel.replaceChildren();
+        if (vacio) {
+          const op = document.createElement('option');
+          op.value = '';
+          op.textContent = vacio;
+          sel.append(op);
+        }
+        for (const fila of filas || []) {
+          const op = document.createElement('option');
+          op.value = valor(fila);
+          op.textContent = texto(fila);
+          sel.append(op);
+        }
+        if ([...sel.options].some((x) => x.value === anterior)) sel.value = anterior;
+        if (id === 'pedido') preferido = '';
+      }
+      async function actualizar() {
+        if (refrescando) return;
+        refrescando = true;
+        try {
+          const r = await fetch('/estado?pedido=' + encodeURIComponent($('pedido').value));
+          const d = await r.json();
+          if (!r.ok || d.error) throw new Error(d.error || 'No se pudo consultar el estado');
+          $('fallo').textContent = '';
+          opciones(
+            'producto',
+            d.productos?.items.filter((p) => p.estado === 'disponible'),
+            (p) => p.productoId,
+            (p) => p.titulo + ' · S/ ' + p.precio,
+          );
+          opciones(
+            'pedido',
+            d.pedidos,
+            (p) => p.id,
+            (p) =>
+              p.id.slice(0, 8) +
+              ' · ' +
+              p.estado +
+              ' · ' +
+              new Date(p.creado_en).toLocaleTimeString(),
+            'Selecciona un pedido',
+          );
+          $('trabajo').textContent = d.trabajo.estado + ' ' + (d.trabajo.accion || '');
+          document
+            .querySelectorAll('[data-accion]')
+            .forEach((b) => (b.disabled = d.trabajo.estado === 'ejecutando'));
+          if (d.trabajo.estado === 'error') $('fallo').textContent = d.trabajo.error;
+          $('resultado').textContent = imprimir(d.trabajo);
+          const nuevo = d.trabajo.resultado?.datos?.pedido?.pedidoId;
+          if (nuevo && ultimaAccion !== nuevo) {
+            preferido = nuevo;
+            ultimaAccion = nuevo;
+          }
+          $('resumen').textContent = d.evidencia?.pedido
+            ? 'Estado ' +
+              d.evidencia.pedido.estado +
+              ' · Envío S/ ' +
+              d.evidencia.pedido.envio +
+              ' · Total S/ ' +
+              d.evidencia.pedido.total +
+              (d.evidencia.pedido.subpedidos.some((s) => s.tarifaRespaldo)
+                ? ' · Tarifa de respaldo aplicada'
+                : '')
+            : 'Selecciona un pedido para ver su evidencia.';
+          tabla('envios', d.evidencia?.notificaciones);
+          $('evidencia').textContent = imprimir(
+            d.evidencia
+              ? {
+                  confirmacionDesdePagoMs: d.evidencia.confirmacionMs,
+                  historial: d.evidencia.historial,
+                  contratos: d.evidencia.contratos,
+                  logistica: d.evidencia.logistica,
+                }
+              : {},
+          );
+          $('carga').textContent = imprimir({ campana: d.campana, medicion: d.medicion });
+          tabla('colas', d.colas);
+          tabla('canales', d.canales);
+          tabla('transiciones', d.transiciones);
+        } catch (e) {
+          $('fallo').textContent =
+            e.message +
+            ' · Comprueba que Docker esté encendido y que las migraciones hayan terminado.';
+        } finally {
+          refrescando = false;
+        }
+      }
+      document.querySelectorAll('[data-accion]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          try {
+            const completa = b.dataset.completa === 'true';
+            if (
+              completa &&
+              !confirm(
+                'Esta prueba genera carga real de demostración y puede tardar varios minutos. ¿Continuar?',
+              )
+            )
+              return;
+            const r = await fetch('/accion', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Exposicion-Token': token },
+              body: JSON.stringify({
+                accion: b.dataset.accion,
+                producto: $('producto').value,
+                pedido: $('pedido').value,
+                completa,
+                base: b.dataset.base === 'true',
+                activo: b.dataset.activo !== 'false',
+              }),
+            });
+            if (!r.ok) throw new Error(await r.text());
+            await actualizar();
+          } catch (e) {
+            $('fallo').textContent = e.message;
+          }
+        }),
+      );
+      $('actualizar').addEventListener('click', actualizar);
+      $('pedido').addEventListener('change', actualizar);
+      actualizar();
+      setInterval(actualizar, 4000);
+    </script>
+  </body>
+</html>

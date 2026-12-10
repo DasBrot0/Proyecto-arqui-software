@@ -1,6 +1,11 @@
 import type { EventoDominio } from './eventos';
 import { armarMensajes, EnvioRechazadoError, pedidoDelEvento } from './notificacion';
-import type { CanalNotificacion, DirectorioDestinatarios, RegistroEnvios } from './puertos';
+import type {
+  CanalNotificacion,
+  DirectorioDestinatarios,
+  RegistroEnvios,
+  PreferenciasNotificacion,
+} from './puertos';
 
 export interface ResultadoNotificacion {
   enviados: number;
@@ -11,13 +16,12 @@ export interface ResultadoNotificacion {
 // Caso de uso: convierte un evento de dominio en mensajes y los envía por cada canal.
 // Idempotente por (eventId, canal): si el evento llega repetido o se reintenta, solo se envían
 // los canales que faltan. Si un canal falla de forma transitoria se lanza el error para que el
-// consumidor reintente con espera creciente (ESC-PED-02: 0 notificaciones perdidas;
-// ADR-TAC-PED-02).
 export class Notificador {
   constructor(
     private readonly directorio: DirectorioDestinatarios,
     private readonly canal: CanalNotificacion,
     private readonly envios: RegistroEnvios,
+    private readonly preferencias?: PreferenciasNotificacion,
   ) {}
 
   async procesar(evento: EventoDominio): Promise<ResultadoNotificacion> {
@@ -28,13 +32,16 @@ export class Notificador {
     if (!destinatario) return resultado;
 
     let errorTransitorio: unknown;
-    for (const mensaje of armarMensajes(evento, destinatario)) {
+    const canales = await this.preferencias?.activas(destinatario.compradorId);
+    for (const mensaje of armarMensajes(evento, destinatario, canales)) {
       if (await this.envios.yaEnviado(evento.eventId, mensaje.canal)) {
         resultado.omitidos++;
         continue;
       }
       const base = {
         eventId: evento.eventId,
+        pedidoId,
+        correlationId: evento.correlationId,
         tipo: evento.tipo,
         canal: mensaje.canal,
         destinatario: mensaje.destinatario,

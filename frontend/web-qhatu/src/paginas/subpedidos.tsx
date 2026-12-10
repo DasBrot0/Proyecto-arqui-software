@@ -14,8 +14,37 @@ const TEXTO_ESTADO = {
 // GET /v1/vendedor/subpedidos; el aviso en vivo (SubpedidoCreado, PagoConfirmado) solo dispara la
 // recarga, y al reconectar también se recarga (ESC-TRE-02).
 export function PaginaSubpedidosNuevos() {
-  const vendedorId = vendedorActual();
-  const { datos, error, cargando, recargar } = useConsulta(() => api.subpedidosVendedor(), []);
+  const [vendedorId, setVendedor] = useState(vendedorActual);
+  return (
+    <section>
+      <label>
+        Vendedor de demostración
+        <select
+          value={vendedorId}
+          onChange={(e) => {
+            const id = e.target.value;
+            try {
+              localStorage.setItem('qhatu.vendedor', id);
+            } catch {}
+            setVendedor(id);
+          }}
+        >
+          <option value="44444444-4444-4444-8444-444444444444">Mercado Andino</option>
+          <option value="4444444a-4444-4444-8444-44444444444a">Tejidos Puno</option>
+          <option value="4444444b-4444-4444-8444-44444444444b">Plata de Catacaos</option>
+          <option value="4444444c-4444-4444-8444-44444444444c">Café de Altura</option>
+          <option value="4444444d-4444-4444-8444-44444444444d">Andes Outdoor</option>
+        </select>
+      </label>
+      <PanelSubpedidos key={vendedorId} vendedorId={vendedorId} />
+    </section>
+  );
+}
+function PanelSubpedidos({ vendedorId }: { vendedorId: string }) {
+  const { datos, error, cargando, recargar } = useConsulta(
+    () => api.subpedidosVendedor(vendedorId),
+    [vendedorId],
+  );
   const [avisos, setAvisos] = useState<string[]>([]);
 
   const alMensaje = (m: MensajeTiempoReal) => {

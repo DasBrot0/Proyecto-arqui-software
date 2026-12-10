@@ -1,0 +1,49 @@
+# Extensión local optativa para ESC-PED-04. Ejecutar junto al Compose de la raíz.
+x-worker: &worker
+  image: qhatu-svc-notificaciones
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment:
+    PORT: '3000'
+    DATABASE_URL: postgres://qhatu_notificaciones:${NOTIFICACIONES_DB_PASSWORD:-worker-local}@postgres:5432/pedidos
+    RABBITMQ_URL: amqp://qhatu:qhatu@rabbitmq:5672
+    PEDIDOS_URL: http://svc-pedidos:3000
+    AMBASSADOR_URL: http://localhost:9100
+    NODE_OPTIONS: --dns-result-order=ipv4first
+    CONTRATOS_DIR: /app/contratos/eventos
+  depends_on:
+    preparar-notificaciones: { condition: service_completed_successfully }
+    rabbitmq: { condition: service_healthy }
+x-ambassador: &ambassador
+  image: qhatu-notificaciones-ambassador
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment:
+    PORT: '9100'
+    CORREO_MODO: simulado
+    WHATSAPP_MODO: simulado
+    PUSH_MODO: simulado
+    TASA_POR_SEGUNDO: '200'
+    TASA_CAPACIDAD: '200'
+    SIMULADO_PORCENTAJE_FALLAS: ${AMBASSADOR_PORCENTAJE_FALLAS:-0}
+services:
+  notificaciones-2:
+    <<: *worker
+    profiles: [exposicion]
+  notificaciones-3:
+    <<: *worker
+    profiles: [exposicion]
+  ambassador-2:
+    <<: *ambassador
+    profiles: [exposicion]
+    network_mode: service:notificaciones-2
+    depends_on: [notificaciones-2]
+  ambassador-3:
+    <<: *ambassador
+    profiles: [exposicion]
+    network_mode: service:notificaciones-3
+    depends_on: [notificaciones-3]

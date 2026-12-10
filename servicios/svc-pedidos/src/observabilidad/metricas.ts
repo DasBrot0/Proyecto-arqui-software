@@ -35,8 +35,6 @@ export const medirSolicitudes: RequestHandler = (req, res, next) => {
   next();
 };
 
-// ESC-PED-01: checkouts que usaron la tarifa de respaldo porque Logística no respondió a tiempo.
-// En AWS se publica como la métrica CotizacionRespaldoUsada de CloudWatch (ADR-TAC-PED-01).
 export const cotizacionRespaldo = new Counter({
   name: 'pedidos_cotizacion_respaldo_total',
   help: 'Cotizaciones de envío resueltas con la tarifa de respaldo, por motivo',
@@ -44,7 +42,6 @@ export const cotizacionRespaldo = new Counter({
   registers: [registro],
 });
 
-// ESC-PED-05: solicitudes de checkout rechazadas porque el precio enviado no es el vigente
 export const precioNoCoincide = new Counter({
   name: 'pedidos_precio_no_coincide_total',
   help: 'Checkouts rechazados con 409 porque el precio enviado difiere del vigente en Catálogo',

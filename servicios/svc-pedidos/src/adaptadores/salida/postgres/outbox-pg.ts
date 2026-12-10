@@ -2,7 +2,6 @@ import type { PoolClient } from 'pg';
 import type { EventoDominio, Outbox, RegistroEventosProcesados } from '../../../dominio/eventos';
 import type { ValidadorEventos } from '../mensajeria/validador-eventos';
 
-// ESC-PED-07 · DEC-16 (outbox transaccional + consumidores idempotentes) · ADR-TAC-PED-07.
 // Escribe el evento en la tabla outbox con el mismo cliente (transacción) que el cambio de negocio.
 // Se valida contra el contrato antes de guardarlo: un evento que no cumple no sale del servicio.
 export class OutboxPg implements Outbox {

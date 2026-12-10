@@ -24,7 +24,6 @@ export function contarNotificacion(tipo: string, resultado: 'ok' | 'error', envi
   if (enviados > 0) mensajes.inc({ tipo }, enviados);
 }
 
-// ESC-PED-02: eventos que agotaron los reintentos y quedaron en la DLQ (en AWS: alarma SNS)
 const dlq = new Counter({
   name: 'notificaciones_dlq_total',
   help: 'Eventos enviados a la cola de fallidos tras agotar los intentos',
