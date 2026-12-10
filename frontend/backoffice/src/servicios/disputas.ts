@@ -2,7 +2,7 @@
 // analista (grupo de Cognito); en desarrollo se envían X-Usuario-Id y X-Rol como lo haría el gateway.
 
 const BASE = import.meta.env.VITE_API_URL ?? '';
-const ANALISTA_DEMO = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+export const ANALISTA_DEMO = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 export type Resolucion = 'a_favor_comprador' | 'a_favor_vendedor' | 'parcial';
 
