@@ -16,9 +16,7 @@
     "lint": "npm run lint --workspaces --if-present",
     "prepare": "husky",
     "formato": "prettier --write .",
-    "formato:verificar": "prettier --check .",
-    "exposicion": "node infra/local/exposicion/servidor.cjs",
-    "exposicion:preparar": "node infra/local/exposicion/preparar.cjs"
+    "formato:verificar": "prettier --check ."
   },
   "devDependencies": {
     "husky": "^9.1.7",
