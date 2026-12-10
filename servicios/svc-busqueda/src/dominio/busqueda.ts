@@ -39,11 +39,30 @@ export interface ConsultaBusqueda {
   vector?: number[]; // embedding del texto (solo modo híbrido y si el generador respondió)
 }
 
+// Nivel de la degradación en cascada que respondió (ESC-CAT-01; docs/busqueda/README.md):
+// `completo` = OpenSearch; `cache` = última copia buena del mismo resultado (Redis);
+// `basico` = búsqueda simple sobre PostgreSQL en svc-catalogo. Si ninguno responde: 503.
+export type ModoRespuesta = 'completo' | 'cache' | 'basico';
+
 export interface ResultadoBusqueda {
   total: number;
   pagina: number;
   items: DocumentoProducto[];
   conteoPorCategoria: Record<string, number>;
+  modo?: ModoRespuesta;
+  // Solo en modo `cache`: cuándo se guardó la copia (ISO 8601)
+  copiaDe?: string;
+  // Solo en modos degradados: segundos hasta que conviene volver a intentar la búsqueda completa
+  reintentarEn?: number;
+  // «¿Quisiste decir…?» (suggester de OpenSearch): el texto corregido si hay uno mejor
+  sugerenciaCorreccion?: string;
+}
+
+// Clave de la caché de resultados: la consulta ya interpretada (sin el vector), con el texto en
+// minúsculas y sin espacios repetidos para que «Chompa » y «chompa» compartan la copia.
+export function claveConsulta(c: ConsultaBusqueda): string {
+  const { vector: _v, ...resto } = c;
+  return JSON.stringify({ ...resto, texto: c.texto.toLowerCase().replace(/\s+/g, ' ') });
 }
 
 export class SolicitudInvalidaError extends Error {}

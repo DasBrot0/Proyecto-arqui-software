@@ -1,4 +1,6 @@
 import {
+  BusquedaDegradadaError,
+  claveConsulta,
   interpretarConsulta,
   interpretarLimite,
   MAXIMO_SIMILARES,
@@ -6,12 +8,15 @@ import {
   NoEncontradoError,
   SolicitudInvalidaError,
   sinEmbedding,
+  type ConsultaBusqueda,
   type DocumentoProducto,
   type ResultadoBusqueda,
 } from './busqueda';
 import { intentarEmbedding, textoParaEmbedding, type ResultadoEmbedding } from './embeddings';
 import type { EventoDominio } from './eventos';
 import type {
+  BusquedaRespaldo,
+  CacheResultados,
   DocumentoCatalogo,
   FuenteCatalogo,
   GeneradorEmbeddings,
@@ -49,24 +54,88 @@ export function aDocumento(p: DocumentoCatalogo): DocumentoProducto {
   };
 }
 
+export type NivelDegradacion = 'cache' | 'basico' | 'sin_respaldo';
+
+// Degradación en cascada (ESC-CAT-01; docs/busqueda/README.md). Sin `cache` ni `respaldo`, la
+// búsqueda se comporta como antes: 503 en cuanto OpenSearch no responde.
+export interface OpcionesDegradacion {
+  cache?: CacheResultados;
+  respaldo?: BusquedaRespaldo;
+  // Segundos que la web espera antes de volver a probar la búsqueda completa (los del interruptor)
+  reintentarEn?: number;
+  observar?: (nivel: NivelDegradacion, error?: unknown) => void;
+}
+
 export class Buscador {
   constructor(
     private readonly indice: IndiceProductos,
     private readonly generador?: GeneradorEmbeddings,
     private readonly observar: ObservadorEmbeddings = () => {},
+    private readonly degradacion: OpcionesDegradacion = {},
   ) {}
+
+  // Nivel 1 (OpenSearch) y, si no responde, la cascada: copia en caché → búsqueda básica → 503.
+  async buscar(parametros: Record<string, unknown>): Promise<ResultadoBusqueda> {
+    const consulta = interpretarConsulta(parametros);
+    try {
+      return await this.buscarCompleto(consulta);
+    } catch (err) {
+      if (!(err instanceof BusquedaDegradadaError)) throw err;
+      return this.degradar(consulta, err);
+    }
+  }
 
   // Sin `modo` la búsqueda es la de siempre (solo texto). Con `modo=hibrido` se suma el embedding
   // del texto buscado; si el generador falla, la búsqueda híbrida usa solo texto (ESC-CAT-14).
-  async buscar(parametros: Record<string, unknown>): Promise<ResultadoBusqueda> {
-    const consulta = interpretarConsulta(parametros);
+  private async buscarCompleto(consulta: ConsultaBusqueda): Promise<ResultadoBusqueda> {
     if (consulta.modo === 'hibrido' && consulta.texto) {
       consulta.vector = await intentarEmbedding(this.generador, consulta.texto, (r, e) =>
         this.observar('consulta', r, e),
       );
     }
     const resultado = await this.indice.buscar(consulta);
-    return { ...resultado, items: resultado.items.map(sinEmbedding) };
+    const completo: ResultadoBusqueda = {
+      ...resultado,
+      items: resultado.items.map(sinEmbedding),
+      modo: 'completo',
+    };
+    // Cada resultado completo queda como «última copia buena» para el nivel 2. No se espera: la
+    // caché nunca lanza y la respuesta no debe demorarse por ella.
+    void this.degradacion.cache?.guardar(claveConsulta(consulta), completo);
+    return completo;
+  }
+
+  private async degradar(
+    consulta: ConsultaBusqueda,
+    causa: BusquedaDegradadaError,
+  ): Promise<ResultadoBusqueda> {
+    const { cache, respaldo, reintentarEn, observar = () => {} } = this.degradacion;
+    // Nivel 2: el mismo resultado completo de hace unos minutos (relevancia y conteos incluidos)
+    const copia = await cache?.obtener(claveConsulta(consulta));
+    if (copia) {
+      observar('cache');
+      return { ...copia.resultado, modo: 'cache', copiaDe: copia.guardadoEn, reintentarEn };
+    }
+    // Nivel 3: búsqueda básica sobre PostgreSQL (svc-catalogo)
+    if (respaldo) {
+      try {
+        const basico = await respaldo.buscar(consulta);
+        observar('basico');
+        return {
+          ...basico,
+          items: basico.items.map(sinEmbedding),
+          conteoPorCategoria: {},
+          modo: 'basico',
+          reintentarEn,
+        };
+      } catch (err) {
+        observar('sin_respaldo', err);
+        throw causa;
+      }
+    }
+    // Nivel 4: 503 → la web muestra la navegación por categorías (comportamiento original)
+    observar('sin_respaldo');
+    throw causa;
   }
 
   // Autocompletado desde el tercer carácter (RF-CAT-13)

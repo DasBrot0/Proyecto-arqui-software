@@ -121,10 +121,17 @@ export interface ProductoResumen {
 // Tamaño de página de GET /v1/busqueda (TAMANO_PAGINA de svc-busqueda)
 export const RESULTADOS_POR_PAGINA = 24;
 
+// Nivel de la degradación en cascada que respondió (ESC-CAT-01; docs/busqueda/README.md)
+export type ModoBusqueda = 'completo' | 'cache' | 'basico';
+
 export interface ResultadoBusqueda {
   total: number;
   pagina: number;
   items: ProductoResumen[];
+  modo?: ModoBusqueda;
+  copiaDe?: string; // modo cache: cuándo se guardó la copia
+  reintentarEn?: number; // modos degradados: segundos hasta volver a probar la búsqueda completa
+  sugerenciaCorreccion?: string; // «¿Quisiste decir…?»
 }
 
 export interface Ficha {

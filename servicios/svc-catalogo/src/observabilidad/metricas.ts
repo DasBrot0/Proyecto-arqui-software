@@ -34,3 +34,12 @@ export const medirSolicitudes: RequestHandler = (req, res, next) => {
   });
   next();
 };
+
+// Búsqueda básica de respaldo (ESC-CAT-01): ok | saturada (bulkhead lleno) | error. Si sube,
+// OpenSearch está caído y la búsqueda se sirve desde PostgreSQL.
+export const busquedasBasicas = new Counter({
+  name: 'catalogo_busqueda_basica_total',
+  help: 'Búsquedas básicas de respaldo atendidas para svc-busqueda, por resultado',
+  labelNames: ['resultado'] as const,
+  registers: [registro],
+});

@@ -205,3 +205,69 @@ describe('Cargas masivas y exportación interna', () => {
     expect(pagina.body.items).toHaveLength(2);
   });
 });
+
+// ESC-CAT-01, degradación en cascada: búsqueda básica de respaldo cuando OpenSearch no responde
+describe('Búsqueda básica de respaldo (API interna para svc-busqueda)', () => {
+  it('busca sin distinguir mayúsculas ni tildes y solo devuelve productos visibles', async () => {
+    const { app } = entorno();
+    const res = await request(app).get('/v1/interno/busqueda-basica?q=CERAMICA');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ total: 1, pagina: 1 });
+    expect(res.body.items[0]).toMatchObject({ productoId: AGOTADO, visible: true });
+    // «Café de Villa Rica» existe pero está inactivo
+    expect((await request(app).get('/v1/interno/busqueda-basica?q=cafe')).body.total).toBe(0);
+  });
+
+  it('exige todas las palabras y no tolera errores de tipeo (eso lo hace OpenSearch)', async () => {
+    const { app } = entorno();
+    const ambas = await request(app).get('/v1/interno/busqueda-basica?q=chompa alpaca');
+    expect(ambas.body.items.map((p: { productoId: string }) => p.productoId)).toEqual([CON_STOCK]);
+    expect((await request(app).get('/v1/interno/busqueda-basica?q=chompa seda')).body.total).toBe(
+      0,
+    );
+    expect((await request(app).get('/v1/interno/busqueda-basica?q=chompa alpca')).body.total).toBe(
+      0,
+    );
+  });
+
+  it('aplica filtros y orden, y valida los parámetros', async () => {
+    const { app } = entorno();
+    const conStock = await request(app).get('/v1/interno/busqueda-basica?soloConStock=true');
+    expect(conStock.body.items.map((p: { productoId: string }) => p.productoId)).toEqual([
+      CON_STOCK,
+    ]);
+    const caros = await request(app).get(
+      '/v1/interno/busqueda-basica?precioMin=100&orden=precio_desc',
+    );
+    expect(caros.body.items.map((p: { productoId: string }) => p.productoId)).toEqual([AGOTADO]);
+    const pagina = await request(app).get('/v1/interno/busqueda-basica?limite=1&pagina=2');
+    expect(pagina.body).toMatchObject({ total: 2, pagina: 2 });
+    expect(pagina.body.items).toHaveLength(1);
+    for (const malo of ['orden=x', 'categoria=abc', 'limite=25', 'pagina=0', 'precioMin=-1']) {
+      expect((await request(app).get(`/v1/interno/busqueda-basica?${malo}`)).status).toBe(400);
+    }
+  });
+
+  it('bulkhead: con el compartimento lleno responde 503 al instante con Retry-After', async () => {
+    const uow = new AlmacenCatalogoMemoria();
+    let soltar = () => {};
+    const bloqueada = new Promise<void>((r) => (soltar = r));
+    const ejecutar = uow.ejecutar.bind(uow);
+    uow.ejecutar = async (fn) => {
+      await bloqueada;
+      return ejecutar(fn);
+    };
+    const app = crearApp({ uow, maximoBusquedasBasicas: 1 });
+    const primera = request(app)
+      .get('/v1/interno/busqueda-basica?q=chompa')
+      .then((r) => r);
+    await new Promise((r) => setTimeout(r, 50));
+    const segunda = await request(app).get('/v1/interno/busqueda-basica?q=chompa');
+    expect(segunda.status).toBe(503);
+    expect(segunda.headers['retry-after']).toBe('5');
+    soltar();
+    expect((await primera).status).toBe(200);
+    const metricas = await request(app).get('/metricas');
+    expect(metricas.text).toMatch(/catalogo_busqueda_basica_total\{resultado="saturada"/);
+  });
+});

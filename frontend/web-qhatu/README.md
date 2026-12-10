@@ -24,7 +24,7 @@ npm run dev -w @qhatu/web-qhatu
 
 Pantallas mínimas de la compra protegida, en capas `paginas` → `componentes` → `servicios` (MVVM: componentes = vista, `hooks/useConsulta` = estado, `servicios/api.ts` = modelo):
 
-- Búsqueda (`GET /v1/busqueda`, svc-busqueda); si la búsqueda está en modo degradado (503) se muestra un aviso.
+- Búsqueda (`GET /v1/busqueda`, svc-busqueda), con «¿Quisiste decir…?». Si OpenSearch no responde, la búsqueda degrada en cascada y `componentes/aviso-busqueda.tsx` muestra un aviso según el `modo` de la respuesta: resultados guardados (`cache`), búsqueda básica (`basico`) y, cuando vuelve, «La búsqueda completa volvió». Si fallan todos los niveles (503), el árbol de categorías (`navegacion-categorias.tsx`). Ver [docs/busqueda/README.md](../../docs/busqueda/README.md).
 - Ficha de producto (`GET /v1/productos/:id`, svc-catalogo con Cache-Aside) y agregar al carrito.
 - Carrito agrupado por vendedor y checkout (`POST /v1/pedidos` con `Idempotency-Key`); si el precio o el stock cambiaron, el servidor responde 409 y se avisa.
 

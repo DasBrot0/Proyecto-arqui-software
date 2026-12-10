@@ -13,6 +13,7 @@ import {
 } from '../../src/adaptadores/salida/memoria/indice-memoria';
 import {
   armarConsulta,
+  consultaPorTexto,
   IndiceOpenSearch,
   MAPEO,
   type ClienteOpenSearch,
@@ -221,7 +222,7 @@ describe('IndiceOpenSearch: k-NN, híbrida y more_like_this', () => {
     const solo = armarConsulta(interpretarConsulta({ q: 'olla' }));
     expect(solo.query).toEqual({
       bool: {
-        must: [{ multi_match: { query: 'olla', fields: ['titulo^3', 'descripcion'] } }],
+        must: [consultaPorTexto('olla')],
         filter: [],
       },
     });

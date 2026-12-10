@@ -7,13 +7,20 @@ info:
     catálogo). La consumen la Web Qhatu (búsqueda, sugerencias y similares en la ficha) y
     catalogo-mcp (herramientas buscar_productos y productos_similares). Búsqueda híbrida y
     similares por embeddings (ADR-CAT-10): si el modelo de embeddings falla, la híbrida usa solo
-    texto y los similares usan more_like_this. 503 en modo degradado (interruptor de circuito).
+    texto y los similares usan more_like_this. Búsqueda tolerante a errores de tipeo, tildes y
+    palabras incompletas, con «¿Quisiste decir…?». Si OpenSearch no responde, degradación en
+    cascada (ESC-CAT-01; docs/busqueda/README.md): copia en caché del mismo resultado → búsqueda
+    básica en PostgreSQL (svc-catalogo) → 503 (la web muestra la navegación por categorías).
 servers:
   - url: http://localhost:3007
 paths:
   /v1/busqueda:
     get:
       summary: Busca productos con filtros, orden y conteo por categoría
+      description: >
+        Tolera errores de tipeo (1 cambio en palabras de 3 a 5 letras, 2 en las más largas; la
+        primera letra debe coincidir), tildes, plurales y la última palabra incompleta. Las
+        coincidencias exactas aparecen antes que las aproximadas.
       operationId: buscarProductos
       parameters:
         - { name: q, in: query, schema: { type: string, maxLength: 100 } }
@@ -43,12 +50,14 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 24, default: 24 }
       responses:
         '200':
-          description: Resultados de la página y conteo por categoría
+          description: >
+            Resultados de la página y conteo por categoría. `modo` dice qué nivel de la cascada
+            respondió; la web muestra un aviso cuando no es `completo`.
           content:
             application/json:
               schema:
                 type: object
-                required: [total, pagina, items, conteoPorCategoria]
+                required: [total, pagina, items, conteoPorCategoria, modo]
                 properties:
                   total: { type: integer }
                   pagina: { type: integer }
@@ -57,14 +66,40 @@ paths:
                     items: { $ref: '#/components/schemas/Producto' }
                   conteoPorCategoria:
                     type: object
+                    description: Vacío en modo `basico`
                     additionalProperties: { type: integer }
+                  modo:
+                    type: string
+                    enum: [completo, cache, basico]
+                    description: >
+                      `completo`: OpenSearch. `cache`: copia del mismo resultado guardada hace
+                      menos de 30 min (precio y stock se confirman en el checkout). `basico`:
+                      búsqueda simple en PostgreSQL; todas las palabras deben aparecer tal cual
+                      (sin distinguir tildes ni mayúsculas), sin tolerancia a errores de tipeo
+                      ni conteo por categoría.
+                  copiaDe:
+                    type: string
+                    format: date-time
+                    description: Solo en modo `cache`; cuándo se guardó la copia
+                  reintentarEn:
+                    type: integer
+                    description: >
+                      Solo en modos `cache` y `basico`; segundos hasta que conviene volver a
+                      probar la búsqueda completa (la prueba del interruptor)
+                  sugerenciaCorreccion:
+                    type: string
+                    description: >
+                      «¿Quisiste decir…?»: el texto corregido, solo si hay una corrección que
+                      encuentra productos
         '400':
           description: Parámetros inválidos
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '503':
-          description: Modo degradado (OpenSearch no responde); la web muestra la navegación por categorías
+          description: >
+            Último nivel de la cascada: no responde OpenSearch, no hay copia en caché y la
+            búsqueda básica tampoco responde. La web muestra la navegación por categorías.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -114,6 +149,7 @@ paths:
   /v1/sugerencias:
     get:
       summary: Autocompletado desde el tercer carácter
+      description: Tolera errores de tipeo en las palabras completas; la última se busca como prefijo
       operationId: sugerir
       parameters:
         - { name: q, in: query, schema: { type: string } }

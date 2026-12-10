@@ -373,7 +373,7 @@ Pruebas automatizadas de los mismos escenarios: `npm test -w @qhatu/svc-logistic
 | Escenario | Cómo provocarlo | Qué observar |
 |---|---|---|
 | ESC-PED-01: Logística no responde en el checkout | `docker compose stop svc-logistica`, hacer un checkout a Miraflores | `201` con `"envio":"10.00"` (tarifa de respaldo) y log «Cotización no disponible; se usa la tarifa de respaldo». `docker compose start svc-logistica` |
-| ESC-CAT-01: falla el índice de búsqueda | Paso a paso en 7.13 | `503 {"modo":"degradado"}` con `Retry-After: 30`; la web muestra el árbol de categorías y las fichas siguen abriendo |
+| ESC-CAT-01: falla el índice de búsqueda | Paso a paso en 7.13 | Degradación en cascada: `modo: cache` (copia de la misma búsqueda) → `modo: basico` (PostgreSQL) → `503` con `Retry-After: 30` y árbol de categorías; la web muestra un aviso en cada nivel |
 | ESC-LOG-01: un courier con API caído | `COURIERS_FALLAS=courier-provincia=100 docker compose up -d svc-logistica` (ver 7.6 E) | métrica `courier_interruptor_abierto` y reasignación al siguiente courier |
 | Proveedor de identidad caído (ESC-VEN-01) | `PROVEEDOR_IDENTIDAD_FALLAS=100 docker compose up -d svc-vendedores` y registrar un vendedor | el registro se acepta en `PENDIENTE` y se verifica al restablecer |
 | Redis caído (Cache-Aside) | `docker compose stop redis` | el catálogo lee de PostgreSQL (7.1) |
@@ -490,23 +490,29 @@ Simplificaciones: dos claves derivadas de la clave maestra (no DEK por campo ni 
 
 Escenarios con la cadena completa (escenario → ADR → código → prueba → demo): ESC-CAT-03 (rendimiento con Cache-Aside, demo en [7.1](#71-cache-aside--svc-catalogo-esc-cat-03-esc-cat-01-esc-ped-05-esc-cat-07)) y los cuatro de abajo. Antes de empezar: stack arriba (sección 2) y, en otra terminal, `docker compose logs -f svc-busqueda svc-catalogo svc-tiempo-real`.
 
-#### ESC-CAT-01 · Disponibilidad: búsqueda degradada (ADR-TAC-CAT-01 + Cache-Aside)
+#### ESC-CAT-01 · Disponibilidad: búsqueda degradada en cascada (ADR-TAC-CAT-01 + Cache-Aside)
 
-Código: `servicios/svc-busqueda/src/adaptadores/salida/opensearch/indice-con-interruptor.ts` (800 ms; 50% de fallas en 10 s con al menos 20 solicitudes; prueba cada 30 s), `servicios/svc-busqueda/src/app.ts` (503 con `Retry-After: 30`), `servicios/svc-catalogo/src/api/rutas.ts` (`GET /v1/categorias` y `GET /v1/categorias/:id/productos`) y `frontend/web-qhatu/src/componentes/navegacion-categorias.tsx`. Pruebas: `npm test -w @qhatu/svc-busqueda` (`test/integracion/api.test.ts`: «ESC-CAT-01: tras 20 fallas abre el interruptor…» y el 503 con `Retry-After`) y `npm test -w @qhatu/svc-catalogo` (`test/integracion/api.test.ts`: «ESC-CAT-01: lista los productos visibles de una categoría…»).
+Diseño completo, decisiones y alternativas descartadas: [docs/busqueda/README.md](docs/busqueda/README.md). Si OpenSearch no responde, `svc-busqueda` prueba en orden: (2) la copia del mismo resultado guardada en Redis en los últimos 30 min, (3) la búsqueda básica de `svc-catalogo` sobre PostgreSQL y (4) `503` con la navegación por categorías. El campo `modo` de la respuesta dice qué nivel respondió.
+
+Código: `servicios/svc-busqueda/src/adaptadores/salida/opensearch/indice-con-interruptor.ts` (800 ms; 50% de fallas en 10 s con al menos 20 solicitudes; prueba cada 30 s), `servicios/svc-busqueda/src/dominio/casos-uso.ts` (`Buscador`: la cascada), `servicios/svc-busqueda/src/adaptadores/salida/cache/cache-resultados.ts` (nivel 2), `servicios/svc-busqueda/src/adaptadores/salida/rest/cliente-busqueda-basica.ts` (nivel 3, con su propio interruptor), `servicios/svc-catalogo/src/api/rutas.ts` (`GET /v1/interno/busqueda-basica` con bulkhead de 4; `GET /v1/categorias` y `GET /v1/categorias/:id/productos`), `frontend/web-qhatu/src/componentes/aviso-busqueda.tsx` y `navegacion-categorias.tsx`. Pruebas: `npm test -w @qhatu/svc-busqueda` (`test/integracion/degradacion.test.ts`: los 4 niveles; `test/integracion/api.test.ts`: «ESC-CAT-01: tras 20 fallas abre el interruptor…») y `npm test -w @qhatu/svc-catalogo` (`test/integracion/api.test.ts`: búsqueda básica, bulkhead y «ESC-CAT-01: lista los productos visibles de una categoría…»).
 
 ```bash
+curl -s "localhost:8080/v1/busqueda?q=chompa" | grep -o '"modo":"[a-z]*"'          # completo (y queda la copia)
 docker compose stop opensearch
-for i in $(seq 1 22); do curl -s -o /dev/null -w "%{http_code} %{time_total}s\n" "localhost:8080/v1/busqueda?q=chompa"; done
-curl -si "localhost:8080/v1/busqueda?q=chompa" | grep -iE "^HTTP|retry-after|modo"   # 503, Retry-After: 30, {"modo":"degradado"}
-curl -s localhost:3007/metricas | grep busqueda_modo_degradado                        # 1
-curl -s localhost:8080/v1/categorias                                                  # árbol (Redis cat:categorias)
-curl -s localhost:8080/v1/categorias/55555555-5555-4555-8555-555555555556/productos   # Textiles → Chompa de alpaca
+for i in $(seq 1 22); do curl -s -o /dev/null -w "%{http_code} %{time_total}s\n" "localhost:8080/v1/busqueda?q=ceramica"; done
+curl -s "localhost:8080/v1/busqueda?q=chompa"   | grep -oE '"(modo|copiaDe)":"[^"]*"'  # modo cache + copiaDe
+curl -s "localhost:8080/v1/busqueda?q=ceramica" | grep -o '"modo":"[a-z]*"'          # modo basico (PostgreSQL)
+curl -s localhost:3007/metricas | grep -E "busqueda_modo_degradado|busqueda_degradada_total"
+curl -s localhost:3000/metricas | grep catalogo_busqueda_basica_total
+docker compose stop svc-catalogo                                                    # nivel 4
+curl -si "localhost:8080/v1/busqueda?q=vasija" | grep -iE "^HTTP|retry-after|modo"   # 503, Retry-After: 30, {"modo":"degradado"}
+docker compose start svc-catalogo
 ```
 
-- **En la web** (http://localhost:8080): buscar «chompa» → aparece «La búsqueda por texto no está disponible ahora; vuelve a intentar en 30 s» con el árbol Artesanía › Textiles y Alimentos; clic en «Textiles» → «Chompa de alpaca» → la ficha abre (servida con Cache-Aside, ver 7.1).
-- **Qué observar:** las primeras solicitudes tardan hasta 800 ms (timeout); desde la 21.ª el 503 es inmediato (interruptor abierto) y el log dice `BusquedaModoDegradado: interruptor abierto hacia OpenSearch`.
-- **Recuperación:** `docker compose start opensearch`; a los 30 s el interruptor deja pasar una prueba y se cierra (log «Búsqueda recuperada»); el botón «Reintentar búsqueda» vuelve a mostrar resultados. Si el índice quedó vacío: `curl -X POST localhost:3007/v1/interno/reconstruccion -H 'X-Rol: admin-catalogo'`.
-- **Medición válida en local:** el tiempo hasta el modo degradado (segundos, frente a 1 min) y la respuesta inmediata con el circuito abierto. **No** se mide el 99.9% mensual (requiere Multi-AZ y operación real).
+- **En la web** (http://localhost:8080), con OpenSearch detenido: buscar «chompa» → aviso turquesa «Resultados guardados hace N minutos» con los mismos resultados; buscar «ceramica» → aviso ámbar «Búsqueda básica» con «Cerámica de Chulucanas»; buscar «ceramika» → sin resultados y el aviso explica que la búsqueda básica no corrige errores de tipeo. Con svc-catalogo también detenido, la búsqueda nueva cae al nivel 4 (el aviso «La búsqueda por texto no está disponible ahora»; el árbol de categorías tampoco carga porque lo sirve el mismo svc-catalogo).
+- **Qué observar:** las primeras solicitudes tardan hasta 800 ms (timeout de OpenSearch) más la búsqueda básica (si pasa de 1.2 s, la web muestra «La búsqueda está tardando más de lo normal…»); desde la 21.ª el interruptor está abierto y la cascada empieza al instante. Log: `BusquedaModoDegradado: interruptor abierto hacia OpenSearch`.
+- **Recuperación:** `docker compose start opensearch`; a los 30 s el interruptor deja pasar una prueba y se cierra (log «Búsqueda recuperada»). La web, que vuelve a probar en segundo plano cada 30 s, muestra «La búsqueda completa volvió» con el botón «Ver resultados completos». Si el índice quedó vacío: `curl -X POST localhost:3007/v1/interno/reconstruccion -H 'X-Rol: admin-catalogo'`.
+- **Medición válida en local:** el tiempo hasta el modo degradado (segundos, frente a 1 min), la respuesta inmediata con el circuito abierto y que la búsqueda por texto siga respondiendo (`modo` `cache` o `basico`) con OpenSearch caído. **No** se mide el 99.9% mensual (requiere Multi-AZ y operación real).
 
 #### ESC-CAT-06 · Seguridad: XSS en la descripción (ADR-TAC-CAT-06)
 
