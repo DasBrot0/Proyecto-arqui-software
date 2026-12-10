@@ -1,5 +1,5 @@
 import { aCentimos, aSoles } from '../dinero';
-import { SolicitudInvalidaError } from '../errores';
+import { ConflictoError, SolicitudInvalidaError } from '../errores';
 import type {
   CatalogoPreciosStock,
   CotizadorEnvios,
@@ -33,7 +33,6 @@ export interface GrupoVendedor {
   items: (ItemCarrito & { precio: string; estado: string })[];
 }
 
-// Gestión del carrito (RF-PED-01) y agrupación por vendedor (RF-PED-02).
 export class CasosUsoCarrito {
   constructor(
     private readonly carritos: RepositorioCarrito,
@@ -62,6 +61,13 @@ export class CasosUsoCarrito {
 
   vaciar(compradorId: string): Promise<void> {
     return this.carritos.vaciar(compradorId);
+  }
+
+  async deshacer(compradorId: string, productoId: string): Promise<void> {
+    validarProductoId(productoId);
+    if (!(await this.carritos.deshacer(compradorId, productoId))) {
+      throw new ConflictoError('El plazo para deshacer terminó o el producto ya fue modificado');
+    }
   }
 
   // Muestra el carrito con el precio vigente del catálogo, agrupado por vendedor.

@@ -15,7 +15,6 @@ export interface OpcionesConsumidor {
   maxIntentos?: number;
 }
 
-// ESC-PED-02 (Disponibilidad) · ADR-TAC-PED-02 (táctica Reintentos) · DEC-36 (9.5, iteración 4).
 // Cola durable con espera creciente: cubre caídas del proveedor de minutos u horas.
 // Adaptador de entrada AMQP: valida el evento contra su contrato, llama al caso de uso y confirma.
 // La idempotencia la resuelve el caso de uso (tabla de eventos procesados en la misma transacción).
@@ -29,12 +28,15 @@ const REINTENTOS = [
   { cola: 'notificaciones.reintento-5m', ttl: 300000 },
 ];
 
-// ADR-TAC-PED-02: 30 s, 1, 2 y 4 min y luego cada 5 min hasta 48 intentos (unas 3.7 h); después, DLQ.
 export const MAX_INTENTOS = Number(process.env.NOTIFICACIONES_MAX_INTENTOS ?? 48);
 
 // Cola de espera del intento n (1, 2, ...): la última (5 min) se repite hasta agotar los intentos
-export function colaDeEspera(intentos: number) {
-  return REINTENTOS[Math.min(intentos, REINTENTOS.length) - 1];
+export function colaDeEspera(intentos: number, cola = 'notificaciones.transaccional') {
+  const espera = REINTENTOS[Math.min(intentos, REINTENTOS.length) - 1];
+  if (!espera) return undefined;
+  return cola !== 'notificaciones.campana'
+    ? espera
+    : { ...espera, cola: espera.cola.replace('notificaciones.', cola + '.') };
 }
 
 export async function iniciarConsumidor(canal: ConfirmChannel, opciones: OpcionesConsumidor) {
@@ -44,7 +46,8 @@ export async function iniciarConsumidor(canal: ConfirmChannel, opciones: Opcione
     cola,
     Object.keys(manejadores).map((tipo) => `${tipo}.v1`),
   );
-  for (const { cola: espera, ttl } of REINTENTOS) {
+  for (let intento = 1; intento <= REINTENTOS.length; intento++) {
+    const { cola: espera, ttl } = colaDeEspera(intento, cola)!;
     await canal.assertQueue(espera, {
       durable: true,
       messageTtl: ttl,
@@ -101,7 +104,7 @@ export async function procesarMensaje(
       intentos,
       error: String(err),
     });
-    const espera = colaDeEspera(intentos);
+    const espera = colaDeEspera(intentos, cola);
     if (!espera) {
       canal.nack(mensaje, false, false);
       return;

@@ -2,7 +2,7 @@
   "name": "qhatu",
   "private": true,
   "version": "0.1.0",
-  "description": "Monorepo de código de Qhatu, marketplace con pago protegido",
+  "description": "Monorepo de cÃ³digo de Qhatu, marketplace con pago protegido",
   "workspaces": [
     "servicios/*",
     "frontend/*"
@@ -16,7 +16,9 @@
     "lint": "npm run lint --workspaces --if-present",
     "prepare": "husky",
     "formato": "prettier --write .",
-    "formato:verificar": "prettier --check ."
+    "formato:verificar": "prettier --check .",
+    "exposicion": "node infra/local/exposicion/servidor.cjs",
+    "exposicion:preparar": "node infra/local/exposicion/preparar.cjs"
   },
   "devDependencies": {
     "husky": "^9.1.7",

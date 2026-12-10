@@ -6,7 +6,6 @@ import { Checkout } from '../../src/dominio/casos-uso/checkout';
 import { cotizacionRespaldo } from '../../src/observabilidad/metricas';
 import { COMPRADOR, SOLICITUD, crearEntorno } from '../dobles';
 
-// ESC-PED-01 (Disponibilidad) · ADR-TAC-PED-01: tiempo de espera de 800 ms y tarifa de respaldo
 // por distrito. Estímulo: el cotizador de Logística no responde durante el checkout.
 // Medida: 0 checkouts bloqueados por la falla.
 

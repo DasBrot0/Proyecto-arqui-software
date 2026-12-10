@@ -1,6 +1,6 @@
 // Contrato local entre svc-notificaciones y su ambassador (sidecar, http://localhost:9100).
-export type Canal = 'whatsapp' | 'correo';
-export const CANALES: Canal[] = ['whatsapp', 'correo'];
+export type Canal = string;
+export const CANALES: Canal[] = ['whatsapp', 'correo', 'push'];
 
 export interface Mensaje {
   canal: Canal;
@@ -38,7 +38,7 @@ export class ErrorProveedor extends Error {
 export function validarMensaje(cuerpo: unknown): Mensaje {
   const m = cuerpo as Partial<Mensaje> | undefined;
   if (!m || !CANALES.includes(m.canal as Canal)) {
-    throw new MensajeInvalidoError('canal debe ser whatsapp o correo');
+    throw new MensajeInvalidoError('canal debe ser whatsapp, correo o push');
   }
   for (const campo of ['destinatario', 'plantilla', 'idempotencyKey'] as const) {
     if (typeof m[campo] !== 'string' || m[campo].trim().length === 0 || m[campo].length > 200) {

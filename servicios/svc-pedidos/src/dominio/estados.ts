@@ -1,9 +1,7 @@
 import { ConflictoError } from './errores';
 
-// Máquina de estados del pedido y sus subpedidos (ADR-PED-04, ESC-PED-10). Las transiciones
 // permitidas viven en la tabla `transicion_estado`; esta lista es la misma semilla de la migración
 // y se usa con los adaptadores en memoria.
-// ESC-PED-10 (Mantenibilidad) · ADR-TAC-PED-10 (táctica Parametrización).
 export type EstadoPedido =
   | 'pendiente_pago'
   | 'pagado'

@@ -6,7 +6,6 @@ import { registro } from './observabilidad/metricas';
 import { LimiteTasaError } from './resiliencia/politicas';
 
 // API local del ambassador: solo escucha dentro de la tarea (localhost:9100).
-// ESC-PED-02 · patrón Ambassador (8.1): 503 con el circuito abierto → el worker reencola.
 export function crearApp(enviador: EnviadorResiliente) {
   const app = express();
   app.use(express.json({ limit: '64kb' }));

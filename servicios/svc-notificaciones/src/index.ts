@@ -1,8 +1,11 @@
 import amqp from 'amqplib';
+import { iniciarCampanas } from './adaptadores/entrada/campanas';
+import { EnviadorCampana } from './dominio/campanas';
 import { iniciarConsumidores } from './adaptadores/entrada/consumidores';
 import { ValidadorEventos } from './adaptadores/salida/mensajeria/validador-eventos';
 import { aplicarMigraciones } from './adaptadores/salida/postgres/migraciones';
 import { crearPool } from './adaptadores/salida/postgres/pool';
+import { PreferenciasPg } from './adaptadores/salida/postgres/preferencias-pg';
 import { RegistroEnviosPg } from './adaptadores/salida/postgres/registro-envios-pg';
 import { ClienteAmbassador, DirectorioPedidos } from './adaptadores/salida/rest/clientes-rest';
 import { crearApp } from './app';
@@ -23,12 +26,23 @@ async function main() {
     new DirectorioPedidos(config.pedidosUrl),
     new ClienteAmbassador(config.ambassadorUrl),
     new RegistroEnviosPg(pool),
+    new PreferenciasPg(pool),
   );
   const conexion = await amqp.connect(config.rabbitmqUrl);
-  await iniciarConsumidores(
+  const prioridad = { activas: 0 };
+  const validador = new ValidadorEventos();
+  for (let i = 0; i < 2; i++)
+    await iniciarConsumidores(
+      await conexion.createConfirmChannel(),
+      notificador,
+      validador,
+      prioridad,
+    );
+  await iniciarCampanas(
     await conexion.createConfirmChannel(),
-    notificador,
-    new ValidadorEventos(),
+    new EnviadorCampana(new ClienteAmbassador(config.ambassadorUrl), new RegistroEnviosPg(pool)),
+    validador,
+    prioridad,
   );
 
   crearApp().listen(config.puerto, () =>

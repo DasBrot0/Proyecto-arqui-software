@@ -1,4 +1,3 @@
--- Base `pedidos` (ADR-PED-04): pedidos y subpedidos con máquina de estados en tabla, historial,
 -- eventos procesados y outbox. Montos en céntimos enteros.
 
 CREATE TABLE IF NOT EXISTS pedido (
@@ -53,7 +52,6 @@ CREATE TABLE IF NOT EXISTS historial_estado (
 );
 CREATE INDEX IF NOT EXISTS historial_entidad ON historial_estado (entidad_id);
 
--- Máquina de estados en tabla (ESC-PED-10): una transición nueva es una fila, no código
 CREATE TABLE IF NOT EXISTS transicion_estado (
   entidad TEXT NOT NULL CHECK (entidad IN ('pedido', 'subpedido')),
   estado_origen TEXT NOT NULL,

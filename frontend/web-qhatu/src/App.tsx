@@ -5,6 +5,7 @@ import { useConsulta } from './hooks/useConsulta';
 import { INICIO, useRuta, type Ruta } from './hooks/useRuta';
 import { PanelAsistente } from './paginas/asistente';
 import { PaginaBusqueda, PaginaCarrito, PaginaFicha } from './paginas/paginas';
+import { PaginaPedidos } from './paginas/pedidos';
 import { PaginaSubpedidosNuevos } from './paginas/subpedidos';
 import { PaginaVendedor } from './paginas/vendedor';
 import { api } from './servicios/api';
@@ -58,6 +59,9 @@ export default function App() {
             }
           />
           <nav className="acciones" aria-label="Principal">
+            <button aria-current={actual('pedidos')} onClick={() => navegar({ vista: 'pedidos' })}>
+              Mis pedidos
+            </button>
             <button aria-current={actual('carrito')} onClick={() => navegar({ vista: 'carrito' })}>
               <span aria-hidden>🛒</span> Carrito
             </button>
@@ -115,6 +119,7 @@ export default function App() {
           />
         )}
         {ruta.vista === 'subpedidos' && <PaginaSubpedidosNuevos />}
+        {ruta.vista === 'pedidos' && <PaginaPedidos />}
         {ruta.vista === 'carrito' && <PaginaCarrito />}
       </main>
       <footer className="pie">

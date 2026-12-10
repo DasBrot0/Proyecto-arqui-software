@@ -12,6 +12,7 @@ export type Ruta =
   | { vista: 'ficha'; productoId: string }
   | { vista: 'vendedor'; vendedorId: string }
   | { vista: 'carrito' }
+  | { vista: 'pedidos' }
   | { vista: 'subpedidos' };
 
 export const INICIO: Ruta = { vista: 'busqueda', q: '', categoriaId: null, pagina: 1 };
@@ -20,6 +21,7 @@ export function leerRuta(url: { pathname: string; search: string }): Ruta {
   const partes = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   if (partes[0] === 'producto' && partes[1]) return { vista: 'ficha', productoId: partes[1] };
   if (partes[0] === 'vendedor' && partes[1]) return { vista: 'vendedor', vendedorId: partes[1] };
+  if (partes[0] === 'pedidos') return { vista: 'pedidos' };
   if (partes[0] === 'carrito') return { vista: 'carrito' };
   if (partes[0] === 'subpedidos') return { vista: 'subpedidos' };
   const p = new URLSearchParams(url.search);
@@ -38,6 +40,8 @@ export function escribirRuta(r: Ruta): string {
       return `/producto/${encodeURIComponent(r.productoId)}`;
     case 'vendedor':
       return `/vendedor/${encodeURIComponent(r.vendedorId)}`;
+    case 'pedidos':
+      return '/pedidos';
     case 'carrito':
       return '/carrito';
     case 'subpedidos':

@@ -1,6 +1,5 @@
 import type { EstadoPedido } from './estados';
 
-// Entidades del módulo. Un pedido se divide en un subpedido por vendedor (RF-PED-05).
 export interface DireccionEntrega {
   distrito: string;
   direccion: string;
@@ -25,7 +24,6 @@ export interface Subpedido {
   subtotalCentimos: number;
   envioCentimos: number;
   plazoDias: number;
-  // true si el envío se cobró con la tarifa de respaldo porque Logística no respondió (ESC-PED-01)
   tarifaRespaldo?: boolean;
   items: Item[];
 }

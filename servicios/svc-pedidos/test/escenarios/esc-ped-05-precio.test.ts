@@ -4,7 +4,6 @@ import { crearApp } from '../../src/app';
 import { precioNoCoincide } from '../../src/observabilidad/metricas';
 import { COMPRADOR, PROD_1, PROD_3, SOLICITUD, crearEntorno } from '../dobles';
 
-// ESC-PED-05 (Seguridad) · ADR-TAC-PED-05: verificar integridad de mensajes. Estímulo: un
 // comprador modifica el precio en la solicitud de checkout. Medida: 0 pedidos confirmados con un
 // precio distinto al vigente.
 

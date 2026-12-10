@@ -1,3 +1,4 @@
+import { ESQUEMA_CAMPANA } from './campana-schema';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020';
@@ -17,6 +18,7 @@ export class ValidadorEventos {
   constructor(directorio: string = DIRECTORIO_CONTRATOS) {
     const ajv = new Ajv2020({ allErrors: true, strict: false });
     addFormats(ajv);
+    this.validadores.set('CampanaSolicitada.v1', ajv.compile(ESQUEMA_CAMPANA));
     for (const archivo of readdirSync(directorio).filter((a) => a.endsWith('.json'))) {
       const esquema = JSON.parse(readFileSync(path.join(directorio, archivo), 'utf8'));
       // DisputaAbierta.v1.json -> DisputaAbierta.v1

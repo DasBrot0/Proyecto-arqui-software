@@ -19,8 +19,8 @@ export class RegistroEnviosPg implements RegistroEnvios {
   async registrar(e: Envio): Promise<void> {
     await this.pool.query(
       `INSERT INTO notificaciones.envio
-         (event_id, tipo, canal, destinatario, estado, proveedor_mensaje_id, error)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+         (event_id, tipo, canal, destinatario, estado, proveedor_mensaje_id, error, pedido_id, correlation_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        ON CONFLICT (event_id, canal) DO UPDATE SET
          estado = EXCLUDED.estado,
          proveedor_mensaje_id = EXCLUDED.proveedor_mensaje_id,
@@ -36,6 +36,8 @@ export class RegistroEnviosPg implements RegistroEnvios {
         e.estado,
         e.proveedorMensajeId ?? null,
         e.error ?? null,
+        e.pedidoId ?? null,
+        e.correlationId ?? null,
       ],
     );
   }

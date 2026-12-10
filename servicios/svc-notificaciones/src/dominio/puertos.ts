@@ -1,4 +1,4 @@
-import type { Canal, Destinatario, Envio, Mensaje } from './notificacion';
+import type { CanalActivo, Canal, Destinatario, Envio, Mensaje } from './notificacion';
 
 // Puertos del dominio de notificaciones.
 
@@ -7,7 +7,6 @@ export interface DirectorioDestinatarios {
   obtener(pedidoId: string): Promise<Destinatario | null>;
 }
 
-// CanalNotificacion (ADR-TAC-PED-09): el adaptador es el cliente del ambassador, que es quien
 // habla con WhatsApp Business Cloud API y Amazon SES.
 export interface CanalNotificacion {
   enviar(mensaje: Mensaje): Promise<{ proveedorMensajeId: string }>;
@@ -17,4 +16,8 @@ export interface CanalNotificacion {
 export interface RegistroEnvios {
   yaEnviado(eventId: string, canal: Canal): Promise<boolean>;
   registrar(envio: Envio): Promise<void>;
+}
+
+export interface PreferenciasNotificacion {
+  activas(usuarioId?: string): Promise<CanalActivo[]>;
 }

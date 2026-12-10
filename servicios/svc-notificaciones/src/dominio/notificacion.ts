@@ -1,16 +1,17 @@
 import type { EventoDominio } from './eventos';
 
-export type Canal = 'whatsapp' | 'correo';
+export type Canal = string;
 
 export interface Mensaje {
   canal: Canal;
   destinatario: string;
   plantilla: string;
   datos: Record<string, string>;
-  idempotencyKey: string; // `<eventId>:<canal>`: el ambassador no reenvía un mensaje repetido
+  idempotencyKey: string; // `<eventId>:<canal>`: el ambassador no reenvÃ­a un mensaje repetido
 }
 
 export interface Destinatario {
+  compradorId?: string;
   correo?: string;
   telefono?: string;
 }
@@ -19,6 +20,8 @@ export type EstadoEnvio = 'ENVIADO' | 'FALLIDO' | 'DESCARTADO';
 
 export interface Envio {
   eventId: string;
+  pedidoId?: string;
+  correlationId?: string;
   tipo: string;
   canal: Canal;
   destinatario: string;
@@ -27,7 +30,7 @@ export interface Envio {
   error?: string;
 }
 
-// El proveedor rechazó el mensaje de forma definitiva (p. ej. número inválido): no se reintenta.
+// El proveedor rechazÃ³ el mensaje de forma definitiva (p. ej. nÃºmero invÃ¡lido): no se reintenta.
 export class EnvioRechazadoError extends Error {}
 
 interface DefinicionPlantilla {
@@ -38,7 +41,6 @@ interface DefinicionPlantilla {
 
 const texto = (v: unknown) => (v === undefined || v === null ? '' : String(v));
 
-// Plantillas por evento de dominio (RF-PED-11). Un evento nuevo = una entrada nueva.
 export const PLANTILLAS: Record<string, DefinicionPlantilla> = {
   PagoConfirmado: {
     plantilla: 'pago_confirmado',
@@ -82,28 +84,34 @@ export const PLANTILLAS: Record<string, DefinicionPlantilla> = {
 export const EVENTOS_NOTIFICADOS = Object.keys(PLANTILLAS);
 
 // Arma un mensaje por cada canal con datos de contacto disponibles.
-export function armarMensajes(evento: EventoDominio, destinatario: Destinatario): Mensaje[] {
+export interface CanalActivo {
+  codigo: string;
+  campoDestino: 'correo' | 'telefono' | 'compradorId';
+}
+export const CANALES_PREDETERMINADOS: CanalActivo[] = [
+  { codigo: 'whatsapp', campoDestino: 'telefono' },
+  { codigo: 'correo', campoDestino: 'correo' },
+];
+
+export function armarMensajes(
+  evento: EventoDominio,
+  destinatario: Destinatario,
+  canales = CANALES_PREDETERMINADOS,
+): Mensaje[] {
   const def = PLANTILLAS[evento.tipo];
   if (!def) return [];
   const datos = def.datos(evento.datos as Record<string, unknown>);
   const mensajes: Mensaje[] = [];
-  if (destinatario.telefono) {
-    mensajes.push({
-      canal: 'whatsapp',
-      destinatario: destinatario.telefono,
-      plantilla: def.plantilla,
-      datos,
-      idempotencyKey: `${evento.eventId}:whatsapp`,
-    });
-  }
-  if (destinatario.correo) {
-    mensajes.push({
-      canal: 'correo',
-      destinatario: destinatario.correo,
-      plantilla: def.plantilla,
-      datos,
-      idempotencyKey: `${evento.eventId}:correo`,
-    });
+  for (const canal of canales) {
+    const destino = destinatario[canal.campoDestino];
+    if (destino)
+      mensajes.push({
+        canal: canal.codigo,
+        destinatario: destino,
+        plantilla: def.plantilla,
+        datos,
+        idempotencyKey: evento.eventId + ':' + canal.codigo,
+      });
   }
   return mensajes;
 }

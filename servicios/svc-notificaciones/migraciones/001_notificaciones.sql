@@ -1,4 +1,3 @@
--- Esquema propio `notificaciones` dentro de la base `pedidos` (ADR-PED-01), con su propio usuario.
 -- El registro de envíos hace al worker idempotente: un envío por (evento, canal).
 -- El administrador prepara este esquema antes de arrancar el worker.
 

@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import { aSoles } from '../dominio/dinero';
+import { log } from '../observabilidad/log';
 import { NoEncontradoError, SolicitudInvalidaError } from '../dominio/errores';
 import type { Pedido, Subpedido } from '../dominio/pedido';
 import type { CasosUsoCarrito } from '../dominio/casos-uso/carrito';
@@ -72,7 +73,6 @@ export function rutasPedidos(d: DependenciasApi): Router {
     next();
   });
 
-  // Carrito (RF-PED-01, RF-PED-02)
   router.get('/carrito', async (req, res) => {
     const distrito = req.query.distrito;
     if (distrito !== undefined && (typeof distrito !== 'string' || !distrito.trim()))
@@ -91,12 +91,15 @@ export function rutasPedidos(d: DependenciasApi): Router {
     await d.carrito.quitar(res.locals.usuarioId, req.params.productoId);
     res.status(204).end();
   });
+  router.post('/carrito/deshacer', async (req, res) => {
+    await d.carrito.deshacer(res.locals.usuarioId, req.body?.productoId);
+    res.status(204).end();
+  });
   router.delete('/carrito', async (_req, res) => {
     await d.carrito.vaciar(res.locals.usuarioId);
     res.status(204).end();
   });
 
-  // Checkout (RF-PED-03 a RF-PED-05)
   router.post('/pedidos', async (req, res) => {
     const resultado = await d.checkout.ejecutar({
       compradorId: res.locals.usuarioId,
@@ -105,13 +108,17 @@ export function rutasPedidos(d: DependenciasApi): Router {
       contacto: req.body?.contacto ?? {},
       items: req.body?.items,
     });
+    if (resultado.preparacionMs !== undefined)
+      res.setHeader(
+        'Server-Timing',
+        'checkout_preparacion;dur=' + resultado.preparacionMs.toFixed(2),
+      );
     res.status(resultado.repetido ? 200 : 201).json({
       pedido: aRespuestaPedido(resultado.pedido),
       cobro: resultado.cobro,
     });
   });
 
-  // Mis pedidos (RF-PED-08); un pedido ajeno responde 404 (ESC-PED-06)
   router.get('/pedidos', async (_req, res) => {
     const pedidos = await d.pedidos.listarPorComprador(res.locals.usuarioId);
     res.json({ items: pedidos.map(aRespuestaPedido) });
@@ -119,6 +126,7 @@ export function rutasPedidos(d: DependenciasApi): Router {
   router.get('/pedidos/:id', async (req, res) => {
     const pedido = UUID.test(req.params.id) ? await d.pedidos.obtener(req.params.id) : null;
     if (!pedido || pedido.compradorId !== res.locals.usuarioId) {
+      log('warn', 'acceso_denegado', { usuarioId: res.locals.usuarioId, pedidoId: req.params.id });
       throw new NoEncontradoError('Pedido no encontrado');
     }
     res.json(aRespuestaPedido(pedido));
@@ -129,7 +137,6 @@ export function rutasPedidos(d: DependenciasApi): Router {
     res.status(202).json({ estado: 'cancelado' });
   });
 
-  // Subpedidos del vendedor (RF-PED-09)
   router.get('/vendedor/subpedidos', async (_req, res) => {
     const subs = await d.pedidos.listarSubpedidosDeVendedor(res.locals.usuarioId);
     res.json({ items: subs.map(aRespuestaSubpedido) });

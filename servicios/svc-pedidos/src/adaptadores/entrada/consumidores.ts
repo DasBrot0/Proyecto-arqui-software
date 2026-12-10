@@ -4,7 +4,6 @@ import type { ValidadorEventos } from '../salida/mensajeria/validador-eventos';
 import { iniciarConsumidor } from './consumidor-eventos';
 
 // Colas de svc-pedidos:
-// - `pedidos.pago`: PagoConfirmado.v1 y PagoRechazado.v1 (ADR-TAC-PED-07)
 // - `pedidos.eventos`: EntregaConfirmada.v1, ReembolsoEmitido.v1, DisputaAbierta.v1 y
 //   DisputaResuelta.v1 (estado `en_disputa`)
 export async function iniciarConsumidores(
