@@ -42,6 +42,13 @@ const digitos = (n: number) =>
   Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');
 const enmascarar = (numero: string) => `****${numero.slice(-4)}`;
 
+const proximoIntento = (v: VendedorAuditoria, ahora: number) => {
+  if (v.estado !== 'PENDIENTE' || !v.proximoIntentoEn) return '—';
+  const s = Math.ceil((Date.parse(v.proximoIntentoEn) - ahora) / 1000);
+  if (s <= 0) return 'en curso…';
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
 const comandoAlteracion = (id: string) =>
   `docker compose exec -T postgres psql -U qhatu -d vendedores -c "update vendedor set documento_cifrado = split_part(documento_cifrado,'.',1)||'.'||split_part(documento_cifrado,'.',2)||'.AAAAAAAAAAA=', estado='PENDIENTE', proximo_intento_en=now() where id='${id}'"`;
 
@@ -86,6 +93,12 @@ export function PaginaSeguridadDatos() {
   const [resaltado, setResaltado] = useState<string | null>(null);
   const [objetivoId, setObjetivoId] = useState('');
   const [copiado, setCopiado] = useState(false);
+
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setAhora(Date.now()), 1_000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     if (!resaltado) return;
@@ -318,6 +331,7 @@ export function PaginaSeguridadDatos() {
                 </th>
                 <th>Estado</th>
                 <th>Intentos</th>
+                <th>Próximo intento en</th>
                 <th>Motivo</th>
               </tr>
             </thead>
@@ -344,6 +358,7 @@ export function PaginaSeguridadDatos() {
                       <span className={`insignia ${INSIGNIA[v.estado]}`}>{v.estado}</span>
                     </td>
                     <td>{v.intentosVerificacion}</td>
+                    <td className="mono">{proximoIntento(v, ahora)}</td>
                     <td title={v.motivo ?? undefined}>
                       {fueAlterado ? (
                         <span className="mal">
