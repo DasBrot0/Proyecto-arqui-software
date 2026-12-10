@@ -163,7 +163,8 @@ code {
   margin: 12px 0;
 }
 
-.botones button {
+.botones button,
+.formulario button {
   padding: 8px 14px;
   border: 1px solid #b91c1c;
   border-radius: 8px;
@@ -174,7 +175,91 @@ code {
   cursor: pointer;
 }
 
-.botones button:disabled {
+.botones button:disabled,
+.formulario button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Seguridad de datos (ESC-VEN-11) */
+.insignia--observado {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.formulario {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.formulario label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #57534e;
+  font-size: 0.85rem;
+}
+
+.formulario input,
+.formulario select {
+  padding: 6px 8px;
+  border: 1px solid #a8a29e;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.desplazable {
+  overflow-x: auto;
+}
+
+.chips {
+  display: flex;
+  gap: 4px;
+}
+
+.chip {
+  display: inline-flex;
+  flex-direction: column;
+  padding: 2px 6px;
+  border: 1px solid #e7e1d9;
+  border-radius: 6px;
+  background: #faf7f2;
+}
+
+.chip small {
+  color: #57534e;
+  font-size: 0.7rem;
+}
+
+.chip code {
+  white-space: nowrap;
+}
+
+.simulador select {
+  max-width: 100%;
+}
+
+.tabla-datos tbody tr {
+  transition: background-color 0.6s;
+}
+
+.fila--resaltada {
+  background: #fef9c3;
+}
+
+.fila--alterada {
+  background: #fef2f2;
+}
+
+.comando {
+  padding: 12px;
+  border-radius: 8px;
+  background: #1c1917;
+  color: #fafaf9;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-all;
 }

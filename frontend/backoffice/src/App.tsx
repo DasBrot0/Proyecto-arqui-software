@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { PaginaCobros } from './paginas/PaginaCobros';
 import { PaginaDisputas } from './paginas/PaginaDisputas';
+import { PaginaSeguridadDatos } from './paginas/PaginaSeguridadDatos';
 import { PaginaWebhooks } from './paginas/PaginaWebhooks';
 import './estilos.css';
 
@@ -9,6 +10,7 @@ const SECCIONES = {
   disputas: 'Disputas',
   cobros: 'Cobros',
   webhooks: 'Seguridad de webhooks',
+  datos: 'Seguridad de datos',
 } as const;
 type Seccion = keyof typeof SECCIONES;
 
@@ -41,6 +43,7 @@ export default function App() {
       {seccion === 'disputas' && <PaginaDisputas />}
       {seccion === 'cobros' && <PaginaCobros />}
       {seccion === 'webhooks' && <PaginaWebhooks />}
+      {seccion === 'datos' && <PaginaSeguridadDatos />}
     </main>
   );
 }
