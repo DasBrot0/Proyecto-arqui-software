@@ -24,10 +24,14 @@ ws.onmessage = (e) => {
   const ms = t0 ? ` (+${Date.now() - t0} ms desde el checkout)` : '';
   console.log(`WS vendedor <- ${m.tipo}${ms}`);
 };
-await new Promise((ok, mal) => {
-  ws.onopen = ok;
-  ws.onerror = () => mal(new Error(`No se pudo abrir ${WS}`));
+// Si svc-tiempo-real está caído, la compra sigue igual (ESC-TRE-02: el canal no está en el camino crítico).
+const canalAbierto = await new Promise((ok) => {
+  ws.onopen = () => ok(true);
+  ws.onerror = () => ok(false);
 });
+if (!canalAbierto) {
+  console.log(`WS vendedor: no se pudo abrir ${WS} (svc-tiempo-real caído); la compra sigue igual`);
+}
 
 const cab = { 'content-type': 'application/json', 'X-Usuario-Id': COMPRADOR };
 const r1 = await fetch(`${GATEWAY}/v1/carrito/items/${PRODUCTO}`, {
@@ -55,5 +59,5 @@ if (pedidoId) {
   const p = await (await fetch(`${GATEWAY}/v1/pedidos/${pedidoId}`, { headers: cab })).json();
   console.log('Pedido', pedidoId, '->', p.pedido?.estado ?? p.estado ?? JSON.stringify(p));
 }
-console.log('Avisos recibidos por el vendedor:', avisos.join(', '));
-ws.close();
+console.log('Avisos recibidos por el vendedor:', avisos.join(', ') || 'ninguno (canal caído)');
+if (canalAbierto) ws.close();

@@ -1,6 +1,6 @@
 # Qhatu - Código
 
-Repositorio de código de **Qhatu**, marketplace con pago protegido. Proyecto del curso de Arquitectura de Software (grupo 5). La documentación de arquitectura está en https://github.com/ulima-arqsoft/arqui262-grupo5 (en particular 10.2 Diagrama de contenedores y 11.1 Catálogo de aplicaciones).
+Repositorio de código de **Qhatu**, marketplace con pago protegido. Proyecto desarrollado para el curso de Arquitectura de Software (grupo 5). Este repositorio incluye el código y la documentación necesaria para ejecutar y entender el sistema.
 
 Contiene los microservicios del flujo de compra protegida, la Web Qhatu y el back-office, y las aplicaciones de la ampliación (temas individuales 2): el asistente de compra con MCP, la búsqueda híbrida con embeddings y los avisos en vivo por WebSocket.
 
